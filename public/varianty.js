@@ -16,6 +16,11 @@ export function rozeberVariantu(nazev) {
   const zbytek = (nej ? nazev.replace(nej.cele, ' ') : nazev).replace(/^[\s,/+-]+|[\s,/+-]+$/g, '').replace(/\s+/g, ' ');
   return { gb: nej?.gb ?? null, pamet: nej?.text ?? null, ram: nej?.ram ?? null, zbytek };
 }
+/** „Obaly na gril“ jsou doplněk: hledané slovo stojí až za předložkou. Kategorie i kmeny slov jsou bez diakritiky a malými písmeny. */
+export const jeDoplnek = (kategorie, kmeny) => {
+  const m = /^\s*(.+?) (?:na|pro|k|ke|do) (.+)$/.exec(kategorie), ma = s => kmeny.some(w => (' ' + s).includes(' ' + w));
+  return !!m && !ma(m[1]) && ma(m[2]);
+};
 export const cistyNazev = s => s.replace(/\s*\+\s*(zdarma|dárek).*$/i, '').replace(/\s+/g, ' ').trim();
 /** Do hledání v obchodě jen podstatná část názvu: dlouhé dotazy obchody často nenajdou. */
 export const dotazObchodu = s => cistyNazev(s).replace(/\([^)]*\)|(EU|CZ|svět)\s+distribuce/gi, ' ').split(/\s[-–/|]\s|, /)[0].split(/\s+/).filter(Boolean).slice(0, 8).join(' ') || cistyNazev(s);

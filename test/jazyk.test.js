@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { t, sklon, preloz, naCesky, tKategorie, tBarva, nastavJazyk, nactiSlovnik } from '../public/jazyk.js';
 import { kc, pct, analyza, verdikt } from '../public/cena.js';
 import { vety } from './vety.js';
+import { mrtveVyrazy } from './retezce.js';
 
 test('každá věta aplikace má anglický překlad se stejnými místy k doplnění', async () => {
   const { VETY } = await nactiSlovnik(), v = vety();
@@ -12,7 +13,7 @@ test('každá věta aplikace má anglický překlad se stejnými místy k dopln�
   const mista = s => (s.match(/\{\d\}/g) ?? []).sort().join();
   assert.deepEqual(Object.entries(VETY).filter(([a, b]) => mista(a) !== mista(b)), []);
   assert.deepEqual(Object.values(VETY).filter(x => /[ěščřžýůďťň]/i.test(x.replaceAll('Zboží.cz', '').replaceAll('Kč', ''))), []);
-  assert.deepEqual(fs.readFileSync('public/app.js', 'utf8').match(/(?:=|\() '[^'\n]*\$\{t.*/g) ?? [], [], 'překlad v obyčejných uvozovkách se nevyhodnotí');
+  for (const f of fs.readdirSync('public').filter(x => x.endsWith('.js'))) assert.deepEqual(mrtveVyrazy(fs.readFileSync('public/' + f, 'utf8')), [], f + ': výraz v obyčejných uvozovkách se nevyhodnotí');
 });
 test('hlášky serveru mají překlad', async () => {
   const { HLASKY, VETY } = await nactiSlovnik(), chybi = [];

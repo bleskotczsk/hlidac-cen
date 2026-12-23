@@ -129,7 +129,7 @@ function prehled() {
     if (!$('#hlidane')) return;
     app.querySelectorAll('[data-filtr]').forEach(b => b.setAttribute('aria-pressed', b.dataset.filtr === filtr));
     const seznam = vse.filter(([w]) => filtr === 'vse' ? w !== hv || vse.length === 1 : w.typ === filtr).sort((x, y) => poradi[x[1].druh] - poradi[y[1].druh] || y[1].pokles - x[1].pokles);
-    $('#hlidane').innerHTML = seznam.map(([w, a]) => kartaHlidky(w, a)).join('') || '<p class="prazdno">${t`V této skupině zatím nic nehlídáte.`}</p>';
+    $('#hlidane').innerHTML = seznam.map(([w, a]) => kartaHlidky(w, a)).join('') || `<p class="prazdno">${t`V této skupině zatím nic nehlídáte.`}</p>`;
     for (const [w] of seznam) if (w.historie.length) graf($(`[data-graf="${w.id}"]`), w.historie, { mena: w.mena, maly: true, doKdy: keDni(w) });
   };
   kresliHlidane();
@@ -224,7 +224,7 @@ const obchodu = n => sklon(n, 'obchod', 'obchody', 'obchodů');
 // Karty, které už člověk viděl: při otevření výrobku z nich hned ukážeme název, fotku a cenu
 const karty = new Map();
 const klicKarty = v => v.slug + (v.varianta ? '/' + v.varianta : '');
-const kartaVyrobku = v => { karty.set(klicKarty(v), v); return `<a class="karta" href="#v-${klicKarty(v)}" data-slug="${v.slug}">${fotka(v, v.pokles >= 5 ? `<i class="stitek sleva">−${pct(v.pokles)}</i>` : v.minrok ? '<i class="stitek dno">${t`nejlevněji za rok`}</i>' : '')}<strong>${esc(v.nazev)}</strong>${v.pameti?.length > 1 ? `<small class="pam">${esc(v.pameti.join(', '))}</small>` : ''}
+const kartaVyrobku = v => { karty.set(klicKarty(v), v); return `<a class="karta" href="#v-${klicKarty(v)}" data-slug="${v.slug}">${fotka(v, v.pokles >= 5 ? `<i class="stitek sleva">−${pct(v.pokles)}</i>` : v.minrok ? `<i class="stitek dno">${t`nejlevněji za rok`}</i>` : '')}<strong>${esc(v.nazev)}</strong>${v.pameti?.length > 1 ? `<small class="pam">${esc(v.pameti.join(', '))}</small>` : ''}
   ${cenaKarty(v)}</a>`; };
 const cenaKarty = v => v.od ? `<span class="radek"><span class="cena">${cena(v.od)}</span>${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}</span>` : `<small class="ceka">${v.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Klepnutím zjistíte ceny')}</small>`;
 // Kartám bez ceny ji zjistíme, až když jsou vidět. Nejvýš tři najednou, ať nezdržují otevřený výrobek.
@@ -306,7 +306,7 @@ async function oddeleni(id) {
     const KAT = 12, kat = moje.kategorii, vse = moje.vsechny || kat.length <= KAT + 2; // dlouhý seznam kategorií sbalíme, zvolená zůstane vidět
     $('.filtr').innerHTML = [{ nazev: '', pocet: kat.reduce((n, x) => n + x.pocet, 0) }, ...kat.filter((x, i) => vse || i < KAT || x.nazev === moje.kategorie)].map(x => `<button type="button" data-kat="${esc(x.nazev)}">${esc(x.nazev ? tKategorie(x.nazev) : t('Vše'))} <span>${x.pocet}</span></button>`).join('') + (vse ? '' : `<button type="button" data-vic>${t`Další kategorie (${kat.length - KAT})`}</button>`);
     app.querySelectorAll('[data-kat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kat === (moje.kategorie ?? '')));
-    $('#nalezene').innerHTML = moje.vysledky.map(kartaVyrobku).join('') || '<p class="prazdno">${t`Tohle oddělení se teprve plní.`}</p>'; dohledejObrazky(app); dohledejCeny();
+    $('#nalezene').innerHTML = moje.vysledky.map(kartaVyrobku).join('') || `<p class="prazdno">${t`Tohle oddělení se teprve plní.`}</p>`; dohledejObrazky(app); dohledejCeny();
     $('#dalsi').hidden = moje.vysledky.length >= moje.celkem;
   };
   let dotazu = 0;
@@ -487,7 +487,7 @@ async function nastaveni() {
     <section><h2 id="n-vzhled">${t`Vzhled`}</h2><div class="filtr" role="group" aria-labelledby="n-vzhled">${[['', 'Podle zařízení'], ['light', 'Světlý'], ['dark', 'Tmavý']].map(([k, n]) => `<button type="button" data-vzh="${k}" aria-pressed="${(document.documentElement.dataset.vzhled ?? '') === k}">${t(n)}</button>`).join('')}</div></section>
     <section><h2 id="n-jazyk">${t`Jazyk`}</h2><div class="filtr" role="group" aria-labelledby="n-jazyk">${[['cs', 'Čeština'], ['en', 'English']].map(([k, n]) => `<button type="button" lang="${k}" data-jaz="${k}" aria-pressed="${jazyk() === k}">${n}</button>`).join('')}</div>${jazyk() === 'en' ? `<p class="pozn">${t`Názvy, popisy a parametry zboží zůstávají česky, tak jak je uvádějí obchody.`}</p>` : ''}</section>
     <section><h2>${t`Upozornění na tomto zařízení`}</h2><p>${UKAZKA ? t('V ukázce upozornění na telefon neodesíláme. Fungují v nasazené aplikaci.') : umi ? odber ? t('Zapnutá. Přijdou, i když je aplikace zavřená.') : t('Vypnutá.') : t('Tento prohlížeč je tady nepodporuje. Na iPhonu nejdřív přidejte aplikaci na plochu (Sdílet, Přidat na plochu) a otevřete ji odtud.')}</p>
-      ${umi ? `<button id="push">${odber ? t('Vypnout') : t('Zapnout upozornění')}</button>${odber ? ' <button class="druhy" id="zkouska">${t`Poslat zkušební`}</button>' : ''}` : ''}</section>
+      ${umi ? `<button id="push">${odber ? t('Vypnout') : t('Zapnout upozornění')}</button>${odber ? ` <button class="druhy" id="zkouska">${t`Poslat zkušební`}</button>` : ''}` : ''}</section>
     ${UKAZKA ? `<section><h2>${t`Ukázková data`}</h2><p>${t`Vrátí původní položky a smaže vaše změny.`}</p><button id="obnovit">${t`Obnovit ukázku`}</button></section>` : `
     <section><h2>${t`E-mail`}</h2>${ja.mailZapnuty ? `<label class="prepinac"><input type="checkbox" id="mail"${ja.mail ? ' checked' : ''}> ${t`Posílat upozornění i na e-mail`}</label>` : `<p>${t`Správce serveru zatím odesílání e-mailů nenastavil.`}</p>`}</section>
     <section><h2>${t`Letenky`}</h2><p>${ja.letenky ? t('Ceny letenek zjišťujeme automaticky.') : t('Automatické ceny letenek čekají na klíč v nastavení serveru. Zatím je můžete zapisovat ručně.')}</p></section>

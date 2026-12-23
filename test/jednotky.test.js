@@ -18,6 +18,11 @@ test('vývoj ceny: omyly vynecháme, cenu platnou i dnes ne', async () => {
   assert.deepEqual(zTrendu({ pricePoints: body }).body.map(x => x[1]), [900, 900]);
   assert.deepEqual(zTrendu({ pricePoints: body }, 200).body.map(x => x[1]), [900, 900, 200, 200, 200]);
 });
+test('hledání: doplňky až za výrobky', async () => {
+  const { jeDoplnek } = await import('../public/varianty.js');
+  assert.ok(jeDoplnek('obaly na gril', ['gril'])); assert.ok(jeDoplnek(' tablety do mycky ', ['myck']));
+  assert.ok(!jeDoplnek('zahradni grily', ['gril'])); assert.ok(!jeDoplnek('obaly na gril', ['obal', 'gril'])); assert.ok(!jeDoplnek('mycky', ['myck']));
+});
 test('skutečná sleva proti 30dennímu minimu', () => {
   const a = analyza(h([60, 1000], [0, 800]), { now: N });
   assert.equal(a.druh, 'skutecna'); assert.equal(a.pokles, 20);

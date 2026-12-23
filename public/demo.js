@@ -1,7 +1,7 @@
 // Ukázkový režim bez serveru: změny zůstávají jen v tomto prohlížeči.
 import { analyza, maUpozornit, kc, pct } from './cena.js';
 import { oddeleniPro } from './oddeleni.js';
-import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek } from './varianty.js';
+import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, jeDoplnek } from './varianty.js';
 const KL = 'hlidac-cen-ukazka-2';
 const zaklad = { mena: 'CZK', zdroj: 'rucne', prah: 5, cil: null, puvodni: null, chyba: null, url: null, sklad: null, let: null };
 const chyba = m => { throw new Error(m); };
@@ -117,8 +117,11 @@ function najdi(l, ss, dotaz) {
     }
     const vNazvu = ss.filter(w => ma(t.n, w)).length, presne = ss.filter(w => t.n.includes(` ${w} `)).length;
     // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
-    const kat = !ss.some(w => t.z.startsWith(' ' + kmen(w))) ? 0 : t.z.trim().split(' ').every(y => ss.some(w => y.startsWith(kmen(w)))) ? 5 : 1;
-    out.push([(ss.length - vNazvu) * 2.5 - kat - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v } : x]);
+    // „telefon“ jsou mobilní telefony, ne dětský telefon; „kolo“ není koloběžka
+    const vKat = t.z.trim().split(' '), sedi = (y, w) => (y.startsWith(kmen(w)) && y.length <= w.length + 3) || !!JINAK[w]?.some(j => y.startsWith(j));
+    const kat = vKat.every(y => ss.some(w => sedi(y, w))) ? 5 : !/ (na|pro|k|ke|do) /.test(t.z) && !/ (detsk|hrack)/.test(t.z) && ss.every(w => vKat.some(y => sedi(y, w))) ? 4 : ss.some(w => sedi(vKat[0], w)) ? 1 : 0;
+    const doplnek = jeDoplnek(t.z, ss.map(kmen)) ? 4 : 0;
+    out.push([doplnek + (ss.length - vNazvu) * 2.5 - kat - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v } : x]);
   }
   return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }

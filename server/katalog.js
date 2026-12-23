@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DATA, q, transakce } from './db.js';
 import { stahni, stahniBajty, stahniJson, Chyba } from './stahni.js';
 import { odent } from './extract.js';
-import { rozeberVariantu, barva } from '../public/varianty.js';
+import { rozeberVariantu, barva, jeDoplnek } from '../public/varianty.js';
 import { ODDELENI, REGAL, oddeleniPro } from '../public/oddeleni.js';
 import { analyza } from '../public/cena.js';
 
@@ -135,6 +135,7 @@ function serad(dotaz) {
     if (pamet && !new RegExp(`(^|-)${pamet.replace(' ', '-?').toLowerCase()}(-|$)`).test(slug)) b += z && z.obchodu ? 0 : 3;
     // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
     if (z && katSlova.some(w => z.kategorie.startsWith(w))) b -= 30 + Math.min(14, 2 * Math.log2(z.obchodu + 1)) + (z.kategorie.trim().split(/\W+/).every(x => sl.some(w => x.startsWith(kmen(w)))) ? 12 : 0);
+    if (z && jeDoplnek(z.kategorie, sl.map(kmen))) b += 14;
     if (z) b += z.obchodu ? -12 - Math.min(6, Math.log2(z.obchodu + 1)) : 40;
     return { slug, b };
   }).sort((a, b) => a.b - b.b || (a.slug < b.slug ? -1 : 1)).map(x => x.slug);
