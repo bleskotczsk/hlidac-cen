@@ -61,9 +61,9 @@ Fotky se načítají z obrázkového serveru Zboží.cz (`sdn.cz`), u výrobku j
 
 Varianty (paměť, připojení, barva, velikost) rozpoznává `public/varianty.js` z názvů na Zboží.cz a nabízí je jako tlačítka s cenou. Změna paměti drží zvolenou barvu, adresa stránky si variantu pamatuje a hlídat jde přímo zvolenou variantu. Hledání rozumí i dotazu s pamětí, třeba „iphone 17 512gb“. Zboží.cz počítá do ceny variant i použité kusy, proto se cena „od“ zpřesní, jakmile variantu někdo otevře.
 
-Tlačítko „Koupit v obchodě“ vede přímo do obchodu (`server/obchody.js`). Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu a ověřuje podle názvu a ceny. Když ji nenajde, otevře hledání v obchodě, pak úvodní stránku obchodu a nakonec nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například PLANEO, TS Bohemia, Eldum), u nich přesná stránka zjistit nejde.
+Tlačítko do obchodu (`server/obchody.js`) má vést přímo na stránku výrobku. Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu (velké mapy čte po částech), potom ve vlastním hledání obchodu, a ověřuje ji podle názvu a ceny. Když ji nenajde, tlačítko se jmenuje „Najít v obchodě“ a otevře hledání v obchodě s vyplněným názvem. Když neznáme ani hledání, „Otevřít v obchodě“ pošle člověka přes DuckDuckGo na první nalezenou stránku daného obchodu. Poslední možnost jsou nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například Alza, PLANEO, TS Bohemia, Eldum), u nich přesnou stránku předem zjistit nejde.
 
-Úvodní stránka má regál s vybranými výrobky a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Aby nebyla po prvním spuštění prázdná, nový server začíná se základem asi 2 800 výrobků (`server/zaklad.json`: názvy, kategorie a adresy fotek, bez cen). Cenu si karta vyžádá, jakmile je na obrazovce. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
+Úvodní stránka má regál, na kterém se po 8 sekundách střídá 32 vybraných výrobků (`REGAL`), řadu skutečně zlevněného zboží se šipkami a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Aby nebyla po prvním spuštění prázdná, nový server začíná se základem asi 2 800 výrobků (`server/zaklad.json`: názvy, kategorie a adresy fotek, bez cen). Cenu si karta vyžádá, jakmile je na obrazovce. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
 
 Další kategorie se server učí postupně, čte jeden výrobek za minutu. Obecné dotazy typu „pračka“ jsou proto čím dál lepší, značka a model fungují hned.
 
@@ -72,6 +72,12 @@ Robots.txt tyto adresy povoluje, výsledky hledání a prokliky do obchodů ne, 
 ## Kdy bylo zboží nejlevnější a nejdražší
 
 Každý výrobek má graf nejnižší ceny za poslední rok s vyznačením, kdy byl nejlevnější, kdy nejdražší a jak si stojí dnes. Zdrojem je Zboží.cz: starší údaje jsou po měsících, poslední tři měsíce po dnech. Dny, kdy cenu zjevně kazilo příslušenství nebo použitý kus, se vynechávají. Štítky „−18 %“ a „nejlevněji za rok“ a sekce „Tohle opravdu zlevnilo“ vycházejí ze stejné historie.
+
+## Jazyk a vzhled
+
+V Nastavení jde přepnout češtinu a angličtinu a zvolit světlý nebo tmavý vzhled, případně ho nechat podle zařízení. Obojí si pamatuje prohlížeč (`public/vzhled.js` nastaví vzhled dřív, než se stránka vykreslí) a jazyk i účet, takže v něm chodí i upozornění.
+
+Texty se v kódu píšou česky přes `t('…')` nebo t`… ${x} …` a anglické znění je v `public/en.js`. Test `test/jazyk.test.js` hlídá, že žádná věta nechybí. Názvy, popisy a parametry zboží zůstávají česky, tak jak je uvádějí obchody. Anglické hledání („washing machine“) se převádí na české názvy.
 
 ## Vývoj
 
