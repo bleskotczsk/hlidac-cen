@@ -175,6 +175,7 @@ test('varianty: barva a velikost řemínku zvlášť', async () => {
 });
 test('oddělení: kategorie patří tam, kam mají', async () => {
   const { oddeleniPro } = await import('../public/oddeleni.js'), o = k => oddeleniPro(k)?.id ?? null;
+  assert.deepEqual(['Tablety do myčky', 'Elektrické hoblíky', 'Micelární vody', 'Čerpadla', 'Nabíječky autobaterií', 'Nůžky na plech', 'Dámské ponožky'].map(o), ['domacnost', 'dilna', 'krasa', 'dilna', 'auto', 'dilna', 'moda']);
   assert.deepEqual(['Mobilní telefony', 'Chytré hodinky', 'Robotické sekačky', 'Robotické vysavače', 'Kávovary a espressa', 'Sportovní kamery', 'Chlapecké tenisky', 'Dětské vlhčené ubrousky', 'Kojenecká výživa', 'Cosi neznámého', null].map(o),
     ['telefony', 'hodinky', 'dilna', 'domacnost', 'kuchyne', 'foto', 'moda', 'deti', 'deti', null, null]);
 });

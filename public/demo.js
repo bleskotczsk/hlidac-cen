@@ -76,7 +76,7 @@ const vyrobky = () => seznam ??= soubor('snimek').then(d => {
 }).catch(e => { seznam = null; throw e; });
 
 const text = s => ' ' + slovaDotazu(s).join(' ') + ' ';
-const priprav = x => x.t ??= { n: text(x.nazev), k: text(`${x.nazev} ${x.kategorie}`), v: x.varianty.map(y => text(`${y.nazev} ${y.hledej ?? ''}`)), slov: slovaDotazu(x.nazev).length };
+const priprav = x => x.t ??= { n: text(x.nazev), k: text(`${x.nazev} ${x.kategorie}`), z: text(x.kategorie), v: x.varianty.map(y => text(`${y.nazev} ${y.hledej ?? ''}`)), slov: slovaDotazu(x.nazev).length };
 // Jak lidé píšou a jak se zboží jmenuje v katalogu
 const JINAK = { mikrovlnka: ['mikrovln'], pneumatiky: ['pneu'], pneumatika: ['pneu'], topeni: ['primotop', 'konvektor'], panev: ['panv'], hrnec: ['hrnc'], granule: ['krmivo'], notas: ['notebook'], ntb: ['notebook'], telka: ['televiz'], tv: ['televiz'], boty: ['tenisk', 'obuv'], kolo: ['kola'], tuzky: ['pastel', 'pera'], tuzka: ['pastel', 'pera'], prani: ['praci'], delonghi: ['longhi'], horkovzdusna: ['fritez'], airfryer: ['fritez'], repro: ['reproduktor'], vune: ['parfem'], hracky: ['hrack', 'stavebnic', 'panenk'], mobil: ['mobiln'], zidle: ['zidl'], leky: ['vitamin'], plinky: ['pleny'], ifone: ['iphone'], ajfon: ['iphone'], iphon: ['iphone'], plejstejsn: ['playstation'], televise: ['televiz'], ledka: ['zarovk'] };
 // „kočárek“ a „kočárky“, „strojek“ a „strojky“; u delších slov i uprostřed: „koloběžka“ v „elektrokoloběžky“
@@ -116,7 +116,9 @@ function najdi(l, ss, dotaz) {
       v = podleDotazu(dotaz, f.length ? f : x.varianty) ?? f[0];
     }
     const vNazvu = ss.filter(w => ma(t.n, w)).length, presne = ss.filter(w => t.n.includes(` ${w} `)).length;
-    out.push([(ss.length - vNazvu) * 2.5 - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v } : x]);
+    // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
+    const kat = !ss.some(w => t.z.startsWith(' ' + kmen(w))) ? 0 : t.z.trim().split(' ').every(y => ss.some(w => y.startsWith(kmen(w)))) ? 5 : 1;
+    out.push([(ss.length - vNazvu) * 2.5 - kat - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v } : x]);
   }
   return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }

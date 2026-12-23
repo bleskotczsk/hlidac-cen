@@ -534,7 +534,15 @@ try { history.scrollRestoration = 'manual'; } catch { /* nic */ }
 addEventListener('scroll', () => { if (krok) pozice.set(krok, scrollY); }, { passive: true });
 addEventListener('hashchange', e => {
   odkud = new URL(e.oldURL).hash; krok = 0;
-  if (document.startViewTransition && !klidne.matches && !document.hidden) { const t = document.startViewTransition(() => { ukaz(); }); for (const s of [t.ready, t.finished, t.updateCallbackDone]) s.catch(() => {}); } else ukaz();
+  if (document.startViewTransition && !klidne.matches && !document.hidden) { const t = prechod = document.startViewTransition(() => { ukaz(); }); for (const s of [t.ready, t.finished, t.updateCallbackDone]) s.catch(() => {}); } else ukaz();
+});
+// Prolínání překrývá celou stránku: klepnutí ho hned ukončí a předáme ho tomu, co je pod prstem
+let prechod;
+addEventListener('pointerdown', () => { prechod?.skipTransition(); prechod = null; }, true);
+addEventListener('click', e => {
+  if (e.target !== document.documentElement) return;
+  const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('a,button,summary,label,input,select');
+  if (c?.matches('input,select')) c.focus(); else c?.click();
 });
 // Výrobek začneme načítat už při stisku, ne až po puštění prstu
 let predem = null, casPredem;

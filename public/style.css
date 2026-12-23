@@ -2,7 +2,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html{scroll-padding-top:20px}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Archivo,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Archivo,"Segoe UI",Roboto,sans-serif;overflow-x:clip;overflow-wrap:break-word;-webkit-text-size-adjust:100%}
 #app{display:flex;flex-direction:column;min-height:100dvh}#app>footer{margin-top:auto}#app>.cely{flex:1}
 h1,h2,p,ul,ol,dl,dd{margin:0;padding:0}h1,h2,.cena,.znacka,dd,.srovnani b{font-stretch:var(--sir);font-weight:800;letter-spacing:-.02em}
 h1{font-size:clamp(30px,4.4vw,48px);line-height:1.04;text-wrap:balance;overflow-wrap:anywhere}h2{font-size:clamp(23px,2.6vw,30px);line-height:1.12;text-wrap:balance}
