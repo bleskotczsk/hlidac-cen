@@ -1,7 +1,7 @@
 // Ukázkový režim bez serveru: změny zůstávají jen v tomto prohlížeči.
 import { analyza, maUpozornit, kc, pct } from './cena.js';
 import { oddeleniPro } from './oddeleni.js';
-import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti } from './varianty.js';
+import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek } from './varianty.js';
 const KL = 'hlidac-cen-ukazka-2';
 const zaklad = { mena: 'CZK', zdroj: 'rucne', prah: 5, cil: null, puvodni: null, chyba: null, url: null, sklad: null, let: null };
 const chyba = m => { throw new Error(m); };
@@ -183,7 +183,7 @@ export async function api(m, cesta, b = {}) {
     if (cesta === 'vyrobek') {
       const { obchody } = await soubor('obchody');
       const nabidky = n.o.map(([o, nazev, cena, doprava, p, q], i) => {
-        const [jmeno, hod, hodnotilo, web, hledani, logo] = obchody[o], [druh, u] = typeof q === 'string' ? ['vyrobek', q.startsWith('/') ? web + q : q] : hledani ? ['hledani', hledani.replace('%DOTAZ%', encodeURIComponent(q === 1 ? n.q ?? nazev : nazev.replace(/\s*\([^)]*\)/g, '')))] : web ? ['obchod', web] : ['zbozi', url];
+        const [jmeno, hod, hodnotilo, web, hledani, logo] = obchody[o], [druh, u] = typeof q === 'string' ? ['vyrobek', q.startsWith('/') ? web + q : q] : hledani ? ['hledani', hledani.replace('%DOTAZ%', encodeURIComponent(q === 1 ? n.q ?? nazev : nazev.replace(/\s*\([^)]*\)/g, '')))] : web ? ['prvni', prvniVysledek(web, nazev)] : ['zbozi', url];
         return { id: String(i), obchod: jmeno, nazev, cena, doprava, skladem: !(p & 1), pouzite: !!(p & 2), hodnoceni: hod || null, hodnotilo: hodnotilo || null, odkaz: u, druh, logo: logo ? `l:${logo}/${o}` : null };
       });
       return { slug: v.slug, nazev: v.nazev, kategorie: v.kategorie, od: v.varianty.find(x => x.kod === kod)?.od ?? v.od, obchodu: n.n, varianta: kod, varianty: v.varianty.map(({ jinde: _, hledej: __, foto: ___, ...x }) => ({ ...x, obrazek: x.kod === kod ? karta : foto(v.varianty.find(y => y.kod === x.kod)) })), nabidky, galerie, obrazek: karta, karta, hodnoceni: z.r?.[0] ?? null, hlasu: z.r?.[1] ?? null, popis: z.t ?? null, parametry: z.b ?? [], url, cas };

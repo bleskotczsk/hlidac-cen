@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS odbery(endpoint TEXT PRIMARY KEY, uzivatel INTEGER NO
 // Doplnění sloupců do databází ze starší verze
 const sloupce = new Set(db.prepare('PRAGMA table_info(polozky)').all().map(s => s.name));
 for (const [s, typ] of [['min30', 'REAL'], ['kod', 'INTEGER NOT NULL DEFAULT 0'], ['obchod', 'TEXT'], ['obrazek', 'TEXT']]) if (!sloupce.has(s)) db.exec(`ALTER TABLE polozky ADD COLUMN ${s} ${typ}`);
+if (!db.prepare('PRAGMA table_info(uzivatele)').all().some(s => s.name === 'jazyk')) db.exec("ALTER TABLE uzivatele ADD COLUMN jazyk TEXT NOT NULL DEFAULT 'cs'");
 const slVyrobku = new Set(db.prepare('PRAGMA table_info(vyrobky)').all().map(s => s.name));
 for (const [s, typ] of [['kat', 'TEXT'], ['pokles', 'REAL'], ['minrok', 'INTEGER']]) if (!slVyrobku.has(s)) db.exec(`ALTER TABLE vyrobky ADD COLUMN ${s} ${typ}`);
 const st = new Map();

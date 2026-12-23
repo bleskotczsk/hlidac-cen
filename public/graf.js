@@ -1,7 +1,8 @@
 import { DEN, kc } from './cena.js';
+import { t as preklad, misto } from './jazyk.js';
 const NS = 'http://www.w3.org/2000/svg';
 const el = (rodic, tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; rodic.append(e); return e; };
-const den = t => new Date(t).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' });
+const den = t => new Date(t).toLocaleDateString(misto(), { day: 'numeric', month: 'numeric' });
 
 /** Schodový graf: cena platí až do další změny. „extremy“ označí nejnižší a nejvyšší cenu, prvních „poMesicich“ bodů jsou celé měsíce. */
 export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil = null, extremy = false, poMesicich = 0, doKdy = 0 }) {
@@ -9,7 +10,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
     const W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
     box.replaceChildren();
-    const svg = el(box, 'svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Vývoj ceny, nyní ${kc(h.at(-1)[1], mena)}` });
+    const svg = el(box, 'svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': preklad`Vývoj ceny, nyní ${kc(h.at(-1)[1], mena)}` });
     const now = doKdy || Date.now(), od = Math.max(h[0][0], now - dni * DEN), rozsah = Math.max(now - od, DEN / 24);
     let body = h.filter(p => p[0] > od);
     const pred = h.filter(p => p[0] <= od).at(-1);
@@ -27,7 +28,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
         el(svg, 'line', { x1: m.l, x2: W - m.r, y1: y(c), y2: y(c), class: 'g-mriz' });
       }
       const n = Math.max(2, Math.min(5, Math.floor(W / 130)));
-      for (let i = 0; i < n; i++) el(svg, 'text', { x: m.l + (W - m.l - m.r) * i / (n - 1), y: H - 6, 'text-anchor': i ? i === n - 1 ? 'end' : 'middle' : 'start', class: 'g-popis' }, i === n - 1 ? Date.now() - now < DEN ? 'dnes' : den(now) : dni > 200 ? new Date(od + rozsah * i / (n - 1)).toLocaleDateString('cs-CZ', { month: 'short', year: 'numeric' }) : den(od + rozsah * i / (n - 1)));
+      for (let i = 0; i < n; i++) el(svg, 'text', { x: m.l + (W - m.l - m.r) * i / (n - 1), y: H - 6, 'text-anchor': i ? i === n - 1 ? 'end' : 'middle' : 'start', class: 'g-popis' }, i === n - 1 ? Date.now() - now < DEN ? preklad('dnes') : den(now) : dni > 200 ? new Date(od + rozsah * i / (n - 1)).toLocaleDateString(misto(), { month: 'short', year: 'numeric' }) : den(od + rozsah * i / (n - 1)));
       // Legenda je nad grafem, aby popisky nikdy neležely na čáře ceny
       let radek = 14;
       const vodorovna = (c, t, tr) => {
@@ -36,8 +37,8 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
         el(svg, 'text', { x: m.l + 32, y: radek, class: 'g-popis g-silny' }, t);
         radek += 19;
       };
-      if (zaklad) vodorovna(zaklad, `Nejnižší za 30 dní před zlevněním: ${kc(zaklad, mena)}`, 'g-min');
-      if (cil) vodorovna(cil, `Váš cíl: ${kc(cil, mena)}`, 'g-cil');
+      if (zaklad) vodorovna(zaklad, preklad`Nejnižší za 30 dní před zlevněním: ${kc(zaklad, mena)}`, 'g-min');
+      if (cil) vodorovna(cil, preklad`Váš cíl: ${kc(cil, mena)}`, 'g-cil');
     }
     const d = body.map(([t, c], i) => i ? `H${x(t)}V${y(c)}` : `M${x(t)} ${y(c)}`).join('') + `H${x(now)}`;
     if (!maly) { // jemná výplň pod čarou
@@ -53,7 +54,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
       if (body[a][1] < body[b][1]) for (const [i, t, tr, dy] of [[a, 'nejlevnější', 'g-lo', 20], [b, 'nejdražší', 'g-hi', -12]]) {
         const kx = (x(body[i][0]) + x(body[i + 1]?.[0] ?? now)) / 2, ky = y(body[i][1]);
         el(svg, 'circle', { cx: kx, cy: ky, r: 6, class: tr });
-        const s = el(svg, 'text', { x: kx, y: ky + dy, 'text-anchor': 'middle', class: 'g-popis g-silny g-obrys' }, `${t} ${kc(body[i][1], mena)}`), pul = s.getComputedTextLength() / 2;
+        const s = el(svg, 'text', { x: kx, y: ky + dy, 'text-anchor': 'middle', class: 'g-popis g-silny g-obrys' }, `${preklad(t)} ${kc(body[i][1], mena)}`), pul = s.getComputedTextLength() / 2;
         s.setAttribute('x', Math.max(m.l + pul, Math.min(W - m.r - pul, kx)));
       }
     }
@@ -64,7 +65,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
       const t = od + (px - m.l) / (W - m.l - m.r) * rozsah, p = body.filter(b => b[0] <= t).at(-1) ?? body[0];
       osa.setAttribute('x1', px); osa.setAttribute('x2', px); osa.setAttribute('visibility', 'visible');
       k.setAttribute('cx', px); k.setAttribute('cy', y(p[1]));
-      tip.hidden = false; tip.textContent = `${p[0] < (h[poMesicich]?.[0] ?? Infinity) && poMesicich ? new Date(t).toLocaleDateString('cs-CZ', MESIC) : den(t)}  ${kc(p[1], mena)}`;
+      tip.hidden = false; tip.textContent = `${p[0] < (h[poMesicich]?.[0] ?? Infinity) && poMesicich ? new Date(t).toLocaleDateString(misto(), MESIC) : den(t)}  ${kc(p[1], mena)}`;
       tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, px - tip.offsetWidth / 2)) + 'px';
     };
     svg.onpointermove = svg.onpointerdown = ukaz;
@@ -79,8 +80,8 @@ export function obdobi(body, poMesicich, i) {
   const c = body[i][1]; let a = i, b = i;
   while (body[a - 1]?.[1] === c) a--;
   while (body[b + 1]?.[1] === c) b++;
-  const f = k => new Date(body[k][0]).toLocaleDateString('cs-CZ', k < poMesicich ? MESIC : DATUM), od = f(a), doo = f(b);
-  return od === doo ? od : `${od} až ${b === body.length - 1 ? 'dnes' : doo}`;
+  const f = k => new Date(body[k][0]).toLocaleDateString(misto(), k < poMesicich ? MESIC : DATUM), od = f(a), doo = f(b);
+  return od === doo ? od : preklad`${od} až ${b === body.length - 1 ? preklad('dnes') : doo}`;
 }
 /** Shrnutí roku: kdy bylo zboží nejlevnější a nejdražší. Při shodě vybírá naposledy. */
 export function rok({ body, poMesicich }, dnes, now = Date.now()) {
@@ -89,6 +90,6 @@ export function rok({ body, poMesicich }, dnes, now = Date.now()) {
   let lo = 0, hi = 0;
   h.forEach((b, i) => { if (b[1] <= h[lo][1]) lo = i; if (b[1] >= h[hi][1]) hi = i; });
   const mesice = new Map();
-  for (const [t, c] of h) { const k = new Date(t).toLocaleDateString('cs-CZ', MESIC), m = mesice.get(k) ?? mesice.set(k, [c, c]).get(k); m[0] = Math.min(m[0], c); m[1] = Math.max(m[1], c); }
+  for (const [t, c] of h) { const k = new Date(t).toLocaleDateString(misto(), MESIC), m = mesice.get(k) ?? mesice.set(k, [c, c]).get(k); m[0] = Math.min(m[0], c); m[1] = Math.max(m[1], c); }
   return { h, poMesicich, lo, hi, min: h[lo][1], max: h[hi][1], ted: h.at(-1)[1], kdyMin: obdobi(h, poMesicich, lo), kdyMax: obdobi(h, poMesicich, hi), od: h[0][0], mesice: [...mesice] };
 }

@@ -1,5 +1,6 @@
 // Rozhodování, zda cena SKUTEČNĚ klesla. Sdílí server i prohlížeč.
 // Historie = seřazené pole změn [[čas v ms, cena], …]; cena platí až do další změny.
+import { t, jazyk } from './jazyk.js';
 export const DEN = 864e5;
 const OKNO = 30 * DEN;
 
@@ -60,21 +61,26 @@ export function maUpozornit(h, { prah = 5, cil = null, posledniCena = null, posl
   return uzVi ? null : 'pokles';
 }
 
-export const kc = (c, mena = 'CZK') => c == null ? '–' : new Intl.NumberFormat('cs-CZ', {
-  style: 'currency', currency: mena, minimumFractionDigits: Number.isInteger(c) ? 0 : 2, maximumFractionDigits: 2,
-}).format(c);
-export const pct = x => `${Math.round(x)} %`;
+const formaty = new Map();
+export const kc = (c, mena = 'CZK') => {
+  if (c == null) return '–';
+  const en = jazyk() === 'en', mist = Number.isInteger(c) ? 0 : 2, k = `${en}${mena}${mist}`;
+  if (!formaty.has(k)) formaty.set(k, new Intl.NumberFormat(en ? 'en-GB' : 'cs-CZ', { ...(en ? {} : { style: 'currency', currency: mena }), minimumFractionDigits: mist, maximumFractionDigits: 2 }));
+  // Korunu píšeme za číslo i anglicky, tak ji cizinci znají z českých obchodů
+  return formaty.get(k).format(c) + (en ? `\u00a0${{ CZK: 'Kč', EUR: '€' }[mena] ?? mena}` : '');
+};
+export const pct = x => `${Math.round(x)}${jazyk() === 'en' ? '' : ' '}%`;
 
 export function verdikt(a, mena) {
   const k = c => kc(c, mena);
   return {
-    bezceny: ['Čeká na cenu', 'Cenu se zatím nepodařilo načíst.'],
-    sbirame: ['Sbíráme historii', 'Sledujeme krátce. Pokles poznáme hned, spolehlivé srovnání bude po týdnu.'],
-    stabilni: ['Beze změny', 'Cena se posledních 30 dní nezměnila.'],
-    zdrazeno: ['Zdraženo', `Naposledy stoupla z ${k(a.predchozi)} na ${k(a.cena)}.`],
-    navrat: ['Jen návrat po zdražení', `Cena sice klesla, ale v předchozích 30 dnech už stála ${k(a.zaklad)}.`],
-    mala: ['Drobný pokles', `O ${k(a.zaklad - a.cena)} méně než 30denní minimum. Na upozornění je to málo.`],
-    skutecna: [`Skutečně −${pct(a.pokles)}`, `O ${k(a.zaklad - a.cena)} méně než nejnižší cena za 30 dní před zlevněním (${k(a.zaklad)}).`
-      + (a.kratka ? ' Historie před poklesem je ale kratší než týden.' : '')],
+    bezceny: [t('Čeká na cenu'), t('Cenu se zatím nepodařilo načíst.')],
+    sbirame: [t('Sbíráme historii'), t('Sledujeme krátce. Pokles poznáme hned, spolehlivé srovnání bude po týdnu.')],
+    stabilni: [t('Beze změny'), t('Cena se posledních 30 dní nezměnila.')],
+    zdrazeno: [t('Zdraženo'), t`Naposledy stoupla z ${k(a.predchozi)} na ${k(a.cena)}.`],
+    navrat: [t('Jen návrat po zdražení'), t`Cena sice klesla, ale v předchozích 30 dnech už stála ${k(a.zaklad)}.`],
+    mala: [t('Drobný pokles'), t`O ${k(a.zaklad - a.cena)} méně než 30denní minimum. Na upozornění je to málo.`],
+    skutecna: [t`Skutečně −${pct(a.pokles)}`, t`O ${k(a.zaklad - a.cena)} méně než nejnižší cena za 30 dní před zlevněním (${k(a.zaklad)}).`
+      + (a.kratka ? ' ' + t('Historie před poklesem je ale kratší než týden.') : '')],
   }[a.druh];
 }

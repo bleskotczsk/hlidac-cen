@@ -44,14 +44,14 @@ export function overUrl(s) {
 
 // Kdo žádá o text/html, toho Zboží.cz jako prohlížeč posílá na automatické přihlášení Seznamu
 const PRIJMU = { 'www.zbozi.cz': '*/*' };
-function jednou(u, telo) {
+function jednou(u, telo, surove = false) {
   return new Promise((ok, ko) => {
     const req = (u.protocol === 'https:' ? https : http).request(u, {
       method: telo ? 'POST' : 'GET', lookup, signal: AbortSignal.timeout(20000),
       headers: { 'user-agent': UA, accept: PRIJMU[u.hostname] ?? 'text/html,application/xhtml+xml,application/json;q=0.9', 'accept-language': 'cs-CZ,cs;q=0.9', 'accept-encoding': 'gzip, br', ...(telo && { 'content-type': 'application/json', 'content-length': Buffer.byteLength(telo) }) },
     }, res => {
       const enc = res.headers['content-encoding'];
-      const z = { gzip: zlib.createGunzip, br: zlib.createBrotliDecompress }[enc]?.();
+      const z = surove ? null : { gzip: zlib.createGunzip, br: zlib.createBrotliDecompress }[enc]?.();
       const s = z ? res.pipe(z) : res;
       const kusy = []; let n = 0;
       res.on('error', ko);
@@ -135,13 +135,29 @@ export const stahni = async url => dekoduj(await odpoved(url));
 export const stahniStranku = async url => { const r = await odpoved(url); return { html: dekoduj(r), url: r.url }; };
 export const stahniJson = async (url, telo) => { const r = await odpoved(url, telo && JSON.stringify(telo)); try { return JSON.parse(r.telo.toString()); } catch { throw new Chyba('Zdroj teď vrací nečitelná data. Zkuste to za chvíli.', 502); } };
 export const stahniBajty = async url => (await odpoved(url)).telo;
+/** Mapy webů mívají rozbalené desítky megabajtů, proto je rozbalujeme a předáváme po kouscích. */
+export async function* stahniText(url) {
+  const { telo, headers } = await odpoved(url, undefined, true), enc = headers['content-encoding'];
+  let kusy = enc === 'gzip' || enc === 'br' ? pres([telo], enc === 'br' ? zlib.createBrotliDecompress() : zlib.createGunzip()) : [telo];
+  const it = kusy[Symbol.asyncIterator]?.() ?? kusy[Symbol.iterator](), prvni = await it.next();
+  if (prvni.done) return;
+  const zase = async function* () { yield prvni.value; for (let k; !(k = await it.next()).done;) yield k.value; };
+  // Soubor .xml.gz je zabalený sám o sobě
+  kusy = prvni.value[0] === 0x1f && prvni.value[1] === 0x8b ? pres(zase(), zlib.createGunzip()) : zase();
+  const d = new TextDecoder(); let n = 0;
+  for await (const k of kusy) { if ((n += k.length) > 3e8) return; yield d.decode(k, { stream: true }); }
+}
+async function* pres(zdroj, z) {
+  (async () => { for await (const k of zdroj) if (!z.write(k)) await new Promise(ok => z.once('drain', ok).once('close', ok)); z.end(); })().catch(e => z.destroy(e));
+  yield* z;
+}
 
-async function odpoved(url, telo) {
+async function odpoved(url, telo, surove) {
   let u = overUrl(url);
   for (let i = 0; i < 6; i++) {
     const r = await poRade(u.host, async () => {
       if (!await smim(u)) throw new Chyba('Obchod si automatické čtení této stránky nepřeje (robots.txt). Cenu můžete zapisovat ručně.');
-      try { return await jednou(u, telo); } catch (e) {
+      try { return await jednou(u, telo, surove); } catch (e) {
         if (e instanceof Chyba) throw e;
         throw new Chyba(e.name === 'TimeoutError' ? 'Stránka neodpověděla včas.' : 'K webu se nepodařilo připojit.', 502);
       }

@@ -105,8 +105,8 @@ const verejne = {
 };
 
 const api = {
-  'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, klicPush, mailZapnuty, letenky: letenkyZapnute(), neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
-  'PATCH ja': ({ u, b }) => { q('UPDATE uzivatele SET mail=? WHERE id=?').run(b.mail ? 1 : 0, u.id); return { ok: true }; },
+  'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, jazyk: u.jazyk, klicPush, mailZapnuty, letenky: letenkyZapnute(), neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
+  'PATCH ja': ({ u, b }) => { q('UPDATE uzivatele SET mail=?, jazyk=? WHERE id=?').run('mail' in b ? +!!b.mail : u.mail, ['cs', 'en'].includes(b.jazyk) ? b.jazyk : u.jazyk, u.id); return { ok: true }; },
   'DELETE ja': async ({ u, b }) => {
     if (!await hesloSedi(String(b.heslo ?? '').slice(0, 200), u.heslo)) throw new Chyba('Heslo nesedí.', 403);
     transakce(() => { q('DELETE FROM uzivatele WHERE id=?').run(u.id); uklid(); });

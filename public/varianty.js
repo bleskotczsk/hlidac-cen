@@ -16,6 +16,11 @@ export function rozeberVariantu(nazev) {
   const zbytek = (nej ? nazev.replace(nej.cele, ' ') : nazev).replace(/^[\s,/+-]+|[\s,/+-]+$/g, '').replace(/\s+/g, ' ');
   return { gb: nej?.gb ?? null, pamet: nej?.text ?? null, ram: nej?.ram ?? null, zbytek };
 }
+export const cistyNazev = s => s.replace(/\s*\+\s*(zdarma|dárek).*$/i, '').replace(/\s+/g, ' ').trim();
+/** Do hledání v obchodě jen podstatná část názvu: dlouhé dotazy obchody často nenajdou. */
+export const dotazObchodu = s => cistyNazev(s).replace(/\([^)]*\)|(EU|CZ|svět)\s+distribuce/gi, ' ').split(/\s[-–/|]\s|, /)[0].split(/\s+/).filter(Boolean).slice(0, 8).join(' ') || cistyNazev(s);
+/** Zpětné lomítko na začátku znamená u DuckDuckGo „otevři rovnou první výsledek“, takže člověk skončí na stránce zboží, ne na úvodu obchodu. */
+export const prvniVysledek = (web, nazev) => `https://duckduckgo.com/?q=${encodeURIComponent(`\\site:${new URL(web).hostname.replace(/^www\./, '')} ${dotazObchodu(nazev)}`)}`;
 // Kód výrobce v závorce nikomu nic neřekne, necháme ho jen tam, kde by se jinak dvě varianty nelišily
 const kratce = s => s.replace(/\s*\([A-Z0-9/.-]{5,}\)/g, '').trim();
 const nejlevnejsi = l => l.reduce((a, b) => (b.od ?? Infinity) < (a.od ?? Infinity) ? b : a);

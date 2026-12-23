@@ -5,12 +5,14 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { DATA, q } from './db.js';
-import { stahni, stahniStranku, stahniBajty, robotsMapy, Chyba } from './stahni.js';
+import { stahni, stahniStranku, stahniText, robotsMapy, Chyba } from './stahni.js';
 import { vytahni, odent } from './extract.js';
 import { bezDia } from './katalog.js';
+import { cistyNazev, dotazObchodu as dotaz, prvniVysledek } from '../public/varianty.js';
+export { cistyNazev, dotaz, prvniVysledek };
 
 const gunzip = promisify(zlib.gunzip), gzip = promisify(zlib.gzip);
-const MAPY = path.join(DATA, 'mapy'), DEN = 864e5, MAX_MAP = 12, MAX_OBCHODU = 200;
+const MAPY = path.join(DATA, 'mapy'), DEN = 864e5, MAX_MAP = 110, MAX_OBCHODU = 200;
 fs.mkdirSync(MAPY, { recursive: true });
 
 const domena = h => h.toLowerCase().replace(/^www\./, '');
@@ -118,14 +120,25 @@ async function mapa(web) {
       const u = fronta.shift();
       if (videno.has(u)) continue;
       videno.add(u); n++;
-      let b; try { b = await stahniBajty(u); if (b[0] === 0x1f && b[1] === 0x8b) b = await gunzip(b, { maxOutputLength: 8e7 }); } catch { continue; }
-      const xml = b.toString(), loc = [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)].map(m => odent(m[1])).filter(x => stejnyWeb(x, web));
+      const loc = []; let zbytek = '', rozcestnik = null;
+      try {
+        for await (const k of stahniText(u)) {
+          zbytek += k;
+          const konec = zbytek.lastIndexOf('</loc>'); if (konec < 0) { if (zbytek.length > 1e6) break; continue; }
+          rozcestnik ??= /<sitemapindex/i.test(zbytek.slice(0, 3000));
+          for (const m of zbytek.slice(0, konec).matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)) { const x = odent(m[1]); if (stejnyWeb(x, web)) loc.push(x); }
+          zbytek = zbytek.slice(konec + 6);
+          if (loc.length > 5e5) break;
+        }
+      } catch { if (!loc.length) continue; }
       // Rozcestník map: přednost mají ty s výrobky
-      if (/<sitemapindex/i.test(xml.slice(0, 3000))) fronta.unshift(...loc.filter(x => /produ|product|zbozi|goods|item|detail/i.test(x)), ...loc.filter(x => !/produ|product|zbozi|goods|item|detail|image|blog|clan|categ|kateg|brand|znack/i.test(x)));
+      if (rozcestnik) fronta.unshift(...loc.filter(x => /produ|product|zbozi|goods|item|detail/i.test(x)), ...loc.filter(x => !/produ|product|zbozi|goods|item|detail|image|blog|clan|categ|kateg|brand|znack/i.test(x)));
       else for (const x of loc) adresy.add(x);
     }
     const s = [...adresy];
     await fs.promises.writeFile(f, await gzip(s.join('\n')));
+    // Prázdná mapa bývá jen výpadek obchodu, zkusíme ji znovu za hodinu, ne až za týden
+    if (!s.length) { const t = (Date.now() - 7 * DEN + 36e5) / 1e3; await fs.promises.utimes(f, t, t); }
     // Držíme jen naposledy stažené mapy, aby disk nerostl donekonečna
     const vse = fs.readdirSync(MAPY).map(x => [path.join(MAPY, x), fs.statSync(path.join(MAPY, x)).mtimeMs]).sort((a, b) => b[1] - a[1]);
     for (const [x] of vse.slice(MAX_OBCHODU)) fs.rmSync(x, { force: true });
@@ -144,7 +157,14 @@ export function shoda(A, url) {
   let cesta; try { cesta = decodeURIComponent(new URL(url).pathname); } catch { return 0; }
   const cast = cesta.split('/').filter(Boolean).sort((a, b) => b.length - a.length)[0] ?? '';
   const B = znaky(cast);
-  if (B.size < 2 || /\/(navod|manual|blog|clan(ek|ky)|magazin|recenze|poradna|servis)[a-z-]*\//i.test(cesta)) return 0;
+  if (/\/(navod|manual|blog|clan(ek|ky)|magazin|recenze|poradna|servis)[a-z-]*\//i.test(cesta)) return 0;
+  const POUZITE = /bazar|zanovni|pouzit|repas|rozbalen|refurb/;
+  if (POUZITE.test(bezDia(cesta)) && !POUZITE.test([...A].join(' '))) return 0;
+  return shodaSlov(A, B);
+}
+/** Jak moc se dva názvy shodují: 0 až 1, nula znamená jiný výrobek. */
+export function shodaSlov(A, B) {
+  if (B.size < 2) return 0;
   // „Pro“ v češtině znamená i „určeno pro“, na konci verze modelu ale rozhoduje
   for (const w of VERZE) if (A.has(w) !== B.has(w)) return 0;
   const bA = [...A].filter(w => JE_BARVA.has(w)), bB = [...B].filter(w => JE_BARVA.has(w));
@@ -152,17 +172,12 @@ export function shoda(A, url) {
   // Většina slov modelové řady musí sedět („Niceboy Titan 4“ není „Niceboy Airsport 4“) a nový kus nevede do bazaru
   const slova = [...A].filter(w => !/\d/.test(w) && !JE_BARVA.has(w)).slice(0, 5);
   if (slova.filter(w => B.has(w)).length < slova.length * 0.6) return 0;
-  const POUZITE = /bazar|zanovni|pouzit|repas|rozbalen|refurb/;
-  if (POUZITE.test(bezDia(cesta)) && !POUZITE.test([...A].join(' '))) return 0;
   let spolu = 0, a = 0, b = 0;
   for (const w of A) { a += vaha(w); if (B.has(w)) spolu += vaha(w); else if (/^\d{1,4}$/.test(w)) return 0; }
   for (const w of B) if (A.has(w) || !/^\d{5,}$/.test(w)) b += vaha(w);
   return a && b ? 2 * spolu / (a + b) : 0;
 }
-export const cistyNazev = s => s.replace(/\s*\+\s*(zdarma|dárek).*$/i, '').replace(/\s+/g, ' ').trim();
 
-// Do hledání v obchodě jen podstatná část názvu: dlouhé dotazy obchody často nenajdou
-export const dotaz = s => cistyNazev(s).replace(/\([^)]*\)|(EU|CZ|svět)\s+distribuce/gi, ' ').split(/\s[-–/|]\s|, /)[0].split(/\s+/).filter(Boolean).slice(0, 8).join(' ') || cistyNazev(s);
 
 export async function najdiVyrobek(web, nabidka) {
   const A = znaky(cistyNazev(nabidka.nazev));
@@ -174,17 +189,47 @@ export async function najdiVyrobek(web, nabidka) {
     if (s >= 0.6) kand.push([s, u]);
     if (++n % 4000 === 0) await new Promise(ok => setImmediate(ok)); // velké mapy nesmějí zdržet ostatní požadavky
   }
+  return overCenou(kand, nabidka);
+}
+/** Z nejpodobnějších stránek vybere tu, na které sedí i cena. */
+async function overCenou(kand, nabidka) {
   kand.sort((x, y) => y[0] - x[0] || x[1].length - y[1].length);
   let bezCeny = null;
   for (const [s, u] of kand.slice(0, 3)) {
     let r; try { r = vytahni(await stahni(u)); } catch { continue; }
-    if (r && Math.abs(r.cena - nabidka.cena) <= nabidka.cena * 0.1) return u;
+    if (r && sediCena(r, nabidka)) return u;
     if (!r && s >= 0.85) bezCeny ??= u;
   }
   return bezCeny;
 }
+const sediCena = (r, n) => Math.abs(r.cena - n.cena) <= n.cena * 0.1;
 
-/** Kam poslat kupujícího: stránka výrobku → hledání v obchodě → úvodní stránka obchodu. */
+/** Odkazy ze stránky s výsledky hledání, které názvem nebo adresou odpovídají nabídce: [[shoda, adresa]] */
+export function vysledkyHledani(html, adresa, A) {
+  const nej = new Map(), at = (tag, a) => { const m = new RegExp(`\\s${a}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag); return m ? m[1] ?? m[2] : ''; };
+  for (const [, tag, telo] of html.matchAll(/<a\b([^>]*)>([\s\S]{0,4000}?)<\/a>/gi)) {
+    const h = odent(at(tag, 'href'));
+    if (!h || /^(#|javascript:|mailto:|tel:)/i.test(h)) continue;
+    let u; try { u = new URL(h, adresa); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol) || !stejnyWeb(u.href, adresa) || u.pathname === '/' || /kosik|cart|login|prihlas|porovn|wishlist|obliben/i.test(u.pathname)) continue;
+    u.hash = '';
+    const popisky = [at(tag, 'title'), telo.replace(/<[^>]*>/g, ' '), at(/<img\b[^>]*>/i.exec(telo)?.[0] ?? '', 'alt')].map(x => odent(x).trim()).filter(x => x.length > 5 && x.length < 250);
+    const s = Math.max(shoda(A, u.href), ...popisky.map(x => shodaSlov(A, znaky(x))), 0);
+    if (s >= 0.6 && s > (nej.get(u.href) ?? 0)) nej.set(u.href, s);
+  }
+  return [...nej].map(([u, s]) => [s, u]);
+}
+/** Obchod bez použitelné mapy webu: zeptáme se jeho vlastního hledání a vezmeme výsledek, na který sedí název i cena. */
+export async function najdiHledanim(hledani, nabidka) {
+  const A = znaky(cistyNazev(nabidka.nazev));
+  if (A.size < 2) return null;
+  const s = await stahniStranku(hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(nabidka.nazev))));
+  // Jediný výsledek obchody často rovnou otevřou
+  if (shoda(A, s.url) >= 0.6) { const r = vytahni(s.html); if (r && sediCena(r, nabidka)) return s.url; }
+  return overCenou(vysledkyHledani(s.html, s.url, A), nabidka);
+}
+
+/** Kam poslat kupujícího: stránka výrobku → hledání v obchodě → první stránka, kterou v tom obchodě najde vyhledávač. */
 const bezi = new Map();
 export function odkaz(nabidka) {
   const klic = `${nabidka.obchodId ?? nabidka.obchod}|${nabidka.nazev}`.slice(0, 400), z = q('SELECT url,druh FROM odkazy WHERE klic=? AND cas > ? - CASE druh WHEN \'vyrobek\' THEN 7 ELSE 1 END * 86400000').get(klic, Date.now());
@@ -192,14 +237,15 @@ export function odkaz(nabidka) {
   if (!bezi.has(klic)) bezi.set(klic, (async () => {
     const o = await obchod({ id: nabidka.obchodId, jmeno: nabidka.obchod });
     if (!o.web) return null;
-    const u = await najdiVyrobek(o.web, nabidka).catch(e => { if (!(e instanceof Chyba)) console.error('Hledání v obchodě:', e.message); return null; });
+    const tise = e => { if (!(e instanceof Chyba)) console.error('Hledání v obchodě:', e.message); return null; };
+    const u = await najdiVyrobek(o.web, nabidka).catch(tise) ?? (o.hledani && await najdiHledanim(o.hledani, nabidka).catch(tise));
     const r = u ? { url: u, druh: 'vyrobek' } : nahradni(o, nabidka);
     q('INSERT OR REPLACE INTO odkazy(klic,url,druh,cas) VALUES(?,?,?,?)').run(klic, r.url, r.druh, Date.now());
     return r;
   })().finally(() => bezi.delete(klic)));
   return bezi.get(klic);
 }
-const nahradni = (o, n) => o.hledani ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: o.web + '/', druh: 'obchod' };
+const nahradni = (o, n) => o.hledani ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: prvniVysledek(o.web, n.nazev), druh: 'prvni' };
 
 /** Pro klik: když přesná stránka není hotová do 6 s, pošleme člověka aspoň do hledání v obchodě. */
 export async function odkazHned(nabidka) {
@@ -208,5 +254,5 @@ export async function odkazHned(nabidka) {
   const o = q('SELECT * FROM obchody WHERE klic=?').get(String(nabidka.obchodId ?? nabidka.obchod));
   if (o?.web) return nahradni(o, nabidka).url;
   const d = domenaZJmena(nabidka.obchod);
-  return d ? new URL('https://' + d).href : null;
+  return d ? prvniVysledek('https://' + d, nabidka.nazev) : null;
 }

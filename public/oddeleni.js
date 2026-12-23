@@ -44,4 +44,11 @@ const VYJIMKY = [
 export const REGAL = [
   ['kitchenaid-artisan-5ksm175psevb', 'KitchenAid', 1], ['nike-air-force-1-ct3839-100', 'Nike Air Force 1', .92], ['apple-iphone-17-pro', 'iPhone 17 Pro', .86, '256-gb-kosmicky-oranzovy'], ['jbl-flip-7', 'JBL Flip 7', .82, 'cerveny'],
   ['de-longhi-magnifica-s-ecam-21-117-b', 'De’Longhi', 1, 'cerny'], ['lego-icons-10298-vespa-125', 'LEGO Vespa 125', .9], ['fujifilm-instax-mini-12', 'Instax mini 12', .7, 'mint-green'], ['sony-wh-1000xm6', 'Sony XM6', .82, 'modra'],
+  // další sady, střídají se po osmi
+  ['samsung-galaxy-s26-ultra', 'Galaxy S26 Ultra', .9], ['lavazza-super-crema-zrnkova', 'Lavazza Super Crema', .88], ['adidas-campus-00s-gy0042', 'adidas Campus 00s', .92], ['kenwood-chef-kvl4170s', 'Kenwood Chef XL', .92],
+  ['sony-playstation-5-dualsense-wireless-controller', 'PS5 DualSense', .74], ['lego-botanicals-11501-kytice-tulipanu', 'LEGO Tulipány', .94], ['marshall-major-v', 'Marshall Major V', .84], ['canon-eos-r50', 'Canon EOS R50', .78],
+  ['apple-macbook-air-15-3-m5-2026-mdvk4cz-a', 'MacBook Air 15', .9], ['barbie-jdm72-kouzelna-kvetinova-morska-vila', 'Barbie mořská víla', 1], ['makita-hr4002', 'Makita HR4002', .86], ['nintendo-switch-2-n2h005-256-gb', 'Nintendo Switch 2', .84],
+  ['fjallraven-kanken-mini-7-l', 'Kånken Mini', .9], ['apple-watch-ultra-3-49-mm', 'Apple Watch Ultra 3', .84], ['lego-speed-champions-77251-zavodni-auto-mclaren-f1', 'LEGO McLaren F1', .86], ['stihl-ms-231', 'Stihl MS 231', .9],
+  ['xiaomi-electric-scooter-6-max', 'Xiaomi Scooter 6 Max', 1], ['bose-quietcomfort-ultra-gen-2-890101-0100', 'Bose QC Ultra', .84], ['braun-series-7-72-c7200cc', 'Braun Series 7', .9], ['stanley-1913-quencher-h2-o-flowstate-tumbler-1-18-l', 'Stanley Quencher', .94],
+  ['samsonite-daydream-detsky-kufr-45-cm', 'Samsonite Frozen', .94], ['gopro-hero-2024', 'GoPro HERO', .76], ['garmin-venu-3', 'Garmin Venu 3', .84], ['philips-oneblade-pro-360-qp6542-15', 'OneBlade Pro', .9],
 ].map(([slug, nazev, velikost, varianta]) => ({ slug, nazev, velikost, varianta }));
