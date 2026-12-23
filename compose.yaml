@@ -7,7 +7,6 @@ services:
       VEREJNA_URL: https://${DOMENA:?Doplňte DOMENA do souboru .env}
       ZA_PROXY: "1"
       REGISTRACE: ${REGISTRACE:-}
-      TRAVELPAYOUTS_TOKEN: ${TRAVELPAYOUTS_TOKEN:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_OD: ${MAIL_OD:-}
     volumes:

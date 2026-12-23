@@ -44,10 +44,6 @@ Upozornění do telefonu a prohlížeče fungují bez nastavování. Pro e-mail 
 
 Railway odesílání přes SMTP povoluje až od tarifu Pro. Na Hobby proto e-maily odcházet nebudou.
 
-## Letenky
-
-Ceny letenek se načítají automaticky po přidání proměnné `TRAVELPAYOUTS_TOKEN` (účet na Travelpayouts). Bez ní se zapisují ručně.
-
 Hesla a tokeny patří jen do proměnných hostitele, nikdy do repozitáře.
 
 ## Vlastní server
@@ -58,7 +54,7 @@ Potřebujete server s Dockerem, volné porty 80 a 443 a doménu, která na serve
 DOMENA=hlidac.example.cz
 ```
 
-Do stejného souboru patří i `REGISTRACE`, `SMTP_URL`, `MAIL_OD` a `TRAVELPAYOUTS_TOKEN`. Pak spusťte:
+Do stejného souboru patří i `REGISTRACE`, `SMTP_URL` a `MAIL_OD`. Pak spusťte:
 
 ```bash
 docker compose up -d --build

@@ -1,7 +1,7 @@
 {
   "name": "hlidac-cen",
   "version": "1.0.0",
-  "description": "Hlídač cen zboží, letenek a služeb, který upozorní na skutečné zlevnění",
+  "description": "Hlídač cen zboží a služeb, který upozorní na skutečné zlevnění",
   "type": "module",
   "private": true,
   "engines": {

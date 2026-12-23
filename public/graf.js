@@ -44,9 +44,9 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
     if (!maly) { // jemná výplň pod čarou
       const id = 'g' + Math.random().toString(36).slice(2), g = el(el(svg, 'defs', {}), 'linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 });
       el(g, 'stop', { offset: 0, class: 'g-vypln' }); el(g, 'stop', { offset: 1, class: 'g-vypln', 'stop-opacity': 0 });
-      el(svg, 'path', { d: `${d}V${H - m.b}H${x(body[0][0])}Z`, fill: `url(#${id})` });
+      el(svg, 'path', { d: `${d}V${H - m.b}H${x(body[0][0])}Z`, fill: `url(#${id})`, class: 'g-vypl' });
     }
-    el(svg, 'path', { d, class: 'g-cara' });
+    el(svg, 'path', { d, class: 'g-cara', pathLength: 1 });
     const k = el(svg, 'circle', { cx: x(now), cy: y(h.at(-1)[1]), r: maly ? 4 : 6, class: 'g-bod' });
     if (maly) return;
     if (extremy) {
@@ -72,6 +72,8 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
     svg.onpointerleave = () => { tip.hidden = true; osa.setAttribute('visibility', 'hidden'); k.setAttribute('cx', x(now)); k.setAttribute('cy', y(h.at(-1)[1])); };
   };
   const ro = new ResizeObserver(kresli); ro.observe(box);
+  // Čára se nakreslí, až když je graf vidět, a jen jednou
+  if (!maly && window.IntersectionObserver) { const io = new IntersectionObserver(l => { if (!l.at(-1).isIntersecting) return; io.disconnect(); box.classList.add('kresli'); setTimeout(() => box.classList.remove('kresli'), 1700); }); io.observe(box); }
 }
 
 const MESIC = { month: 'long', year: 'numeric' }, DATUM = { day: 'numeric', month: 'numeric', year: 'numeric' };

@@ -135,6 +135,6 @@ test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje
     assert.equal(r.prvni.kategorie, 'Pračky'); assert.match(r.d, /ávovar/);
     assert.deepEqual([r.oddeleni, r.slevy, r.radit], [18, 0, 30]);
     // obchodu: null znamená „zatím nevíme“, prohlížeč si o cenu řekne sám
-    assert.ok(r.vyber.length === 15 && [r.prvni, ...r.vyber].every(x => x.od === null && x.obchodu === null));
+    assert.ok(r.vyber.length === 36 && [r.prvni, ...r.vyber].every(x => x.od === null && x.obchodu === null));
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });

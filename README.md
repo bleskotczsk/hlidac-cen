@@ -1,6 +1,6 @@
 # HlídačCen
 
-Webová a mobilní aplikace (PWA), která sleduje ceny zboží, letenek a služeb a ozve se, až cena **skutečně** klesne.
+Webová a mobilní aplikace (PWA), která sleduje ceny zboží a služeb a ozve se, až cena **skutečně** klesne.
 
 ## Spuštění
 
@@ -25,7 +25,6 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 | Proměnná | Význam |
 |---|---|
 | `VEREJNA_URL` | Veřejná adresa, např. `https://hlidac.example.cz`. S HTTPS zapne i zabezpečené cookies. Na Railway se doplní sama. |
-| `TRAVELPAYOUTS_TOKEN` | Zapne automatické ceny letenek (Travelpayouts Data API). Bez něj se letenky zapisují ručně. |
 | `SMTP_URL`, `MAIL_OD` | Zapne upozornění e-mailem, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
 | `INTERVAL_HODIN` | Jak často kontrolovat ceny. Výchozí 6. |
 | `REGISTRACE=vypnuta` | Zakáže nové účty. |
@@ -51,19 +50,19 @@ Pravidla jsou v `public/cena.js` a sdílí je server i prohlížeč.
 
 Když obchod uvádí 30denní minimum nebo cena platí jen se slevovým kódem, aplikace to ukáže. V prosinci 2026 bylo ověřeno na Datartu (funguje) a Alze (roboty blokuje, je nutný ruční zápis).
 
-Aplikace dodržuje `robots.txt`, na jednu doménu posílá nejvýš jeden dotaz za 4 sekundy a ochrany proti robotům neobchází. Weby, které cenu vykreslují až JavaScriptem, zatím přečíst neumí. Ceny letenek od Travelpayouts pocházejí z nedávných hledání, takže nemusí být přesně to, co uvidíte při nákupu. Před komerčním provozem ověřte podmínky jednotlivých obchodů a pravidla GDPR.
+Aplikace dodržuje `robots.txt`, na jednu doménu posílá nejvýš jeden dotaz za 4 sekundy a ochrany proti robotům neobchází. Weby, které cenu vykreslují až JavaScriptem, zatím přečíst neumí. Před komerčním provozem ověřte podmínky jednotlivých obchodů a pravidla GDPR.
 
 ## Vyhledávání zboží
 
 Názvy výrobků (přes 3 miliony) si server jednou týdně stáhne z veřejné mapy webu Zboží.cz do `data/katalog.db`. Zabere asi 250 MB, při obnově dočasně dvojnásobek, a první příprava trvá několik minut. Hledá se jen v tomto katalogu. Při psaní pole samo napovídá výrobky i kategorie. Po rozkliknutí výrobku se z veřejného rozhraní Zboží.cz (`/api/`, `robots.txt` ho povoluje) načtou nabídky všech obchodů včetně Alzy, Datartu nebo PLANEA, jejich hodnocení, loga, fotky, popis a parametry. Vývoj ceny a podobné zboží se dočítají zvlášť, aby se nabídky ukázaly hned. Ceny se drží 3 hodiny, starší (do 24 hodin) se zobrazí okamžitě a na pozadí se vymění za čerstvé. Když si Zboží.cz řekne o pomalejší tempo, aplikace zpomalí. Nabídky hluboko pod ostatními se vynechávají, bývá to příslušenství zařazené k výrobku omylem.
 
-Fotky se načítají z obrázkového serveru Zboží.cz (`sdn.cz`), u výrobku je jich obvykle 4 až 8. Každá barva má vlastní sadu: po přepnutí barvy se vymění celá galerie a barvu má i tlačítko s náhledem. Fotky se stahují v rozlišení až 1200 px a než dorazí, je vidět jejich malý náhled. Letenky a služby fotku nemají, místo ní mají dlaždici s kódy letišť nebo názvem. Práva k fotkám mají jejich vlastníci.
+Fotky se načítají z obrázkového serveru Zboží.cz (`sdn.cz`), u výrobku je jich obvykle 4 až 8. Každá barva má vlastní sadu: po přepnutí barvy se vymění celá galerie a barvu má i tlačítko s náhledem. Fotky se stahují v rozlišení až 1200 px a než dorazí, je vidět jejich malý náhled. Služby fotku nemají, místo ní mají dlaždici s názvem. Práva k fotkám mají jejich vlastníci.
 
 Varianty (paměť, připojení, barva, velikost) rozpoznává `public/varianty.js` z názvů na Zboží.cz a nabízí je jako tlačítka s cenou. Změna paměti drží zvolenou barvu, adresa stránky si variantu pamatuje a hlídat jde přímo zvolenou variantu. Hledání rozumí i dotazu s pamětí, třeba „iphone 17 512gb“. Zboží.cz počítá do ceny variant i použité kusy, proto se cena „od“ zpřesní, jakmile variantu někdo otevře.
 
-Tlačítko do obchodu (`server/obchody.js`) má vést přímo na stránku výrobku. Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu (velké mapy čte po částech), potom ve vlastním hledání obchodu, a ověřuje ji podle názvu a ceny. Když ji nenajde, tlačítko se jmenuje „Najít v obchodě“ a otevře hledání v obchodě s vyplněným názvem. Když neznáme ani hledání, „Otevřít v obchodě“ pošle člověka přes DuckDuckGo na první nalezenou stránku daného obchodu. Poslední možnost jsou nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například Alza, PLANEO, TS Bohemia, Eldum), u nich přesnou stránku předem zjistit nejde.
+Tlačítko do obchodu (`server/obchody.js`) má vést přímo na stránku výrobku. Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu (velké mapy čte po částech), potom ve vlastním hledání obchodu, a ověřuje ji podle názvu a ceny. Když ji nenajde, „Otevřít v obchodě“ pošle člověka přes DuckDuckGo rovnou na první nalezenou stránku zboží v daném obchodě. Jen na tržišti Allegro, kde jednotlivé nabídky rychle mizí, se otevře jeho vlastní hledání s vyplněným názvem. Kde neznáme ani adresu obchodu, vede tlačítko na nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například Alza, PLANEO, TS Bohemia, Eldum), u nich přesnou stránku předem zjistit nejde.
 
-Úvodní stránka má regál, na kterém se po 8 sekundách střídá 32 vybraných výrobků (`REGAL`), řadu skutečně zlevněného zboží se šipkami a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Aby nebyla po prvním spuštění prázdná, nový server začíná se základem asi 5 200 výrobků (`server/zaklad.json`: názvy, kategorie a adresy fotek, bez cen). Cenu si karta vyžádá, jakmile je na obrazovce. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
+Úvodní stránka má regál s 32 vybranými výrobky (`REGAL`), řadu skutečně zlevněného zboží se šipkami, oblíbené zboží a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. Regál, zlevněné i oblíbené zboží se po 8 sekundách samo střídá, tlačítkem jde střídání zastavit. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Aby nebyla po prvním spuštění prázdná, nový server začíná se základem asi 5 200 výrobků (`server/zaklad.json`: názvy, kategorie a adresy fotek, bez cen). Cenu si karta vyžádá, jakmile je na obrazovce. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
 
 Další kategorie se server učí postupně, čte jeden výrobek za minutu. Obecné dotazy typu „pračka“ jsou proto čím dál lepší, značka a model fungují hned.
 

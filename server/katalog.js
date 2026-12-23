@@ -148,14 +148,14 @@ export function vitrina() {
     const s = podle.get(o.id) ?? podle.set(o.id, { id: o.id, pocet: 0, vzor: [] }).get(o.id);
     s.pocet++;
     // Z každé kategorie nejvýš jeden, ať není celý výběr z telefonů
-    if (s.vzor.length < 2 && !s.vzor.some(x => x.kat === z.kat)) s.vzor.push(z);
+    if (s.vzor.length < 3 && !s.vzor.some(x => x.kat === z.kat)) s.vzor.push(z);
   }
   const zname = q('SELECT * FROM vyrobky WHERE slug=?'), l = ODDELENI.map(o => podle.get(o.id)).filter(Boolean);
   return {
     regal: REGAL.map(r => { const z = zname.get(r.slug); return { ...r, od: z?.od ?? null, obchodu: z?.obchodu ?? null, presne: !r.varianta }; }),
     oddeleni: ODDELENI.flatMap(o => { const s = podle.get(o.id); return s ? [{ id: o.id, pocet: s.pocet }] : []; }),
     slevy: q('SELECT * FROM vyrobky WHERE pokles>=5 AND obchodu>2 AND obrazek IS NOT NULL ORDER BY pokles DESC LIMIT 60').all().filter(z => oddeleniPro(z.kat)).slice(0, 20).map(z => naKartu(z.slug, z)),
-    oblibene: [0, 1].flatMap(i => l.map(s => s.vzor[i]).filter(Boolean)).slice(0, 15).map(z => naKartu(z.slug, z)),
+    oblibene: [0, 1, 2].flatMap(i => l.map(s => s.vzor[i]).filter(Boolean)).slice(0, 36).map(z => naKartu(z.slug, z)),
   };
 }
 const RAZENI = { obchody: 'obchodu DESC', nejlevnejsi: 'od IS NULL, od', nejdrazsi: 'od DESC', slevy: 'pokles DESC, minrok DESC, obchodu DESC' };

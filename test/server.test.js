@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 
-let cena = 1000, letCena = 3000, nej = 5000, vypadek = 0;
+let cena = 1000, nej = 5000, vypadek = 0;
 const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
   { id: 'd', price: 700000, displayName: 'Pračka', shop: { id: 1, displayName: 'Drahý', rating: 97, overallRatingCount: 5 }, availability: 'in_stock', delivery: { count: 1, minPrice: 0 } },
   { id: 'l', get price() { return nej * 100; }, displayName: 'Pračka', shop: { id: 2, displayName: 'Levný' }, availability: 'in_stock', delivery: { count: 0 } },
@@ -25,7 +25,6 @@ const obchod = http.createServer((q, r) => {
     if (q.url.startsWith('/pracka')) return r.end('<meta property="product:price:amount" content="5000">');
     return r.end('<form action="/hledat" method="get"><input type="hidden" name="k" value="1"><input type="search" name="string"></form>');
   }
-  if (q.url.startsWith('/aviasales')) return r.end(JSON.stringify({ success: true, currency: 'czk', data: [{ price: letCena }] }));
   if (q.url === '/robots.txt') return r.end('User-agent: *\nDisallow: /tajne');
   if (q.url === '/sitemap/index.xml') return r.end(`<loc>${O}/sitemap/d0000.xml.gz</loc><loc>${O}/sitemap/w0000.xml.gz</loc>`);
   if (q.url === '/sitemap/d0000.xml.gz') return r.end(zlib.gzipSync(['bosch-wan-28', 'bosch-wan-28', 'kryt-pro-bosch-wan-28', 'lego-75192'].map(x => `<loc>${O}/vyrobek/${x}/</loc>`).join('')));
@@ -42,7 +41,7 @@ const obchod = http.createServer((q, r) => {
 await new Promise(r => obchod.listen(0, '127.0.0.1', r));
 const O = `http://127.0.0.1:${obchod.address().port}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
-Object.assign(process.env, { DATA_DIR: DATA, PORT: '0', PLANOVAC: '0', POVOLIT_VNITRNI: '1', ROZESTUP_MS: '0', ZBOZI_URL: O, TRAVELPAYOUTS_TOKEN: 't', TRAVELPAYOUTS_URL: O });
+Object.assign(process.env, { DATA_DIR: DATA, PORT: '0', PLANOVAC: '0', POVOLIT_VNITRNI: '1', ROZESTUP_MS: '0', ZBOZI_URL: O });
 const { server } = await import('../server/index.js');
 const { db } = await import('../server/db.js');
 if (!server.listening) await new Promise(r => server.once('listening', r));
@@ -98,12 +97,10 @@ test('kotva, přesměrování, zákazy', async () => {
   assert.match((await A('POST', 'nahled', { url: O + '/blok' })).d.chyba, /blokuje/);
   assert.match((await A('POST', 'nahled', { url: O + '/tajne/x' })).d.chyba, /robots/);
 });
-test('letenky', async () => {
-  const l = { z: 'prg', do: 'BCN', tam: '2099-03-01', zpet: '2099-03-08' };
-  const r = await A('POST', 'hlidky', { typ: 'letenka', let: l, cil: 2500 }); assert.equal(r.s, 200, r.d.chyba);
-  starsi(3); letCena = 2400; await A('POST', `hlidky/${r.d.id}/kontrola`);
-  assert.match((await A('GET', 'upozorneni')).d[0].text, /váš cíl/);
-  assert.equal((await A('POST', 'hlidky', { typ: 'letenka', let: { ...l, zpet: '2099-02-01' } })).s, 400);
+test('letenky už aplikace nezná', async () => {
+  const n = (await A('GET', 'hlidky')).d.length;
+  assert.equal((await A('POST', 'hlidky', { typ: 'letenka', let: { z: 'PRG', do: 'BCN', tam: '2099-03-01' } })).s, 400);
+  assert.equal((await A('GET', 'hlidky')).d.length, n);
 });
 test('ruční zápis', async () => {
   const r = await A('POST', 'hlidky', { rucne: true, nazev: 'Fitness', cena: 1190, typ: 'sluzba' });
@@ -218,12 +215,12 @@ test('odkaz přímo na výrobek v obchodě', async () => {
   assert.equal(shoda(znaky('Xiaomi Watch 6 šedé'), 'https://a.cz/bazar/xiaomi-watch-6-sede/'), 0);
   assert.equal(domenaZJmena('PLANEO'), 'planeo.cz');
   assert.equal(dotaz('Apple iPhone 16 128GB Černá (E-SIM) - Stav telefonu: A + ZDARMA obal'), 'Apple iPhone 16 128GB Černá');
-  assert.equal(domenaZJmena('MAXmobil MAX-shop.cz'), 'max-shop.cz'); assert.equal(domenaZJmena('PENTA CZ s.r.o.'), null);
+  assert.equal(domenaZJmena('MAXmobil MAX-shop.cz'), 'max-shop.cz'); assert.equal(domenaZJmena('PENTA CZ s.r.o.'), 'penta.cz'); assert.equal(domenaZJmena('OnlineShop s.r.o.'), null);
   assert.deepEqual(moznaDomena('ABS MOBIL s.r.o.'), ['absmobil.cz', 'abs-mobil.cz']); assert.deepEqual(moznaDomena('QuikSet – prodej a servis'), ['quikset.cz']);
   const r = await A('GET', 'koupit?slug=bosch-wan-28&n=neexistuje');
   assert.equal(r.s, 302);
 });
-test('tlačítko do obchodu: výrobek ve výsledcích hledání, jinak hledání v obchodě, nikdy úvodní stránka', async () => {
+test('tlačítko do obchodu: výrobek ve výsledcích hledání, jinak první výsledek vyhledávače, nikdy úvodní stránka', async () => {
   const { vysledkyHledani, znaky, nahradni, dotaz, prvniVysledek } = await import('../server/obchody.js');
   const html = '<a href="/">Domů</a><a href="/kosik">Bosch WAN 28 košík</a><a href="/p/1?a=1&amp;b=2" title="Pračka Bosch WAN 28 černá"><img></a><a href="/p/2"><b>Pračka Bosch</b> <i>WAN 29</i> bílá</a><a href="https://jinde.cz/p/1">Pračka Bosch WAN 28 černá</a>';
   const v = vysledkyHledani(html, 'https://obchod.cz/hledani?q=x', znaky('Pračka Bosch WAN 28 černá')).sort((a, b) => b[0] - a[0]);
@@ -232,7 +229,8 @@ test('tlačítko do obchodu: výrobek ve výsledcích hledání, jinak hledání
   assert.equal(prvniVysledek('https://www.obchod.cz', 'Pračka Bosch WAN 28 + dárek zdarma'), 'https://duckduckgo.com/?q=%5Csite%3Aobchod.cz%20Pra%C4%8Dka%20Bosch%20WAN%2028');
   assert.equal(dotaz('Apple iPhone 17 256 GB (MG6A4CZ/A), černý'), 'Apple iPhone 17 256 GB');
   const n = { nazev: 'Pračka Bosch WAN 28' };
-  assert.deepEqual(nahradni({ web: 'https://a.cz', hledani: 'https://a.cz/h?q=%DOTAZ%' }, n), { url: 'https://a.cz/h?q=Pra%C4%8Dka%20Bosch%20WAN%2028', druh: 'hledani' });
+  assert.deepEqual(nahradni({ web: 'https://a.cz', hledani: 'https://a.cz/h?q=%DOTAZ%' }, n), { url: prvniVysledek('https://a.cz', n.nazev), druh: 'prvni' });
+  assert.deepEqual(nahradni({ web: 'https://allegro.cz', hledani: 'https://allegro.cz/h?q=%DOTAZ%' }, n), { url: 'https://allegro.cz/h?q=Pra%C4%8Dka%20Bosch%20WAN%2028', druh: 'hledani' });
   assert.equal(nahradni({ web: 'https://a.cz' }, n).druh, 'prvni');
 });
 test('karta drží cenu výchozí varianty a přesně načtené údaje', async () => {

@@ -9,7 +9,6 @@ import { stahni, overUrl, Chyba } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
 import { hledej, vyrobek, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
-import { cenaLetenky, letenkyZapnute } from './letenky.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
 import { klicPush, mailZapnuty, push, VEREJNA_URL } from './oznam.js';
 
@@ -42,27 +41,14 @@ const castka = (v, povinne = true) => {
 };
 const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const prahZ = v => { const n = Number(v ?? 5); if (!(n >= 0 && n <= 90)) throw new Chyba('Neplatná citlivost.'); return n; };
-const datum = (v, povinne) => {
-  if (!v && !povinne) return null;
-  if (!/^\d{4}-\d\d-\d\d$/.test(v) || isNaN(Date.parse(v))) throw new Chyba('Vyberte platné datum.');
-  return v;
-};
-function letZ(l = {}) {
-  const z = text(l.z, 3).toUpperCase(), kam = text(l.do, 3).toUpperCase();
-  if (!/^[A-Z]{3}$/.test(z) || !/^[A-Z]{3}$/.test(kam) || z === kam) throw new Chyba('Vyplňte dva různé třípísmenné kódy letišť, třeba PRG a BCN.');
-  const tam = datum(l.tam, true), zpet = datum(l.zpet, false);
-  if (tam < new Date().toISOString().slice(0, 10)) throw new Chyba('Datum odletu už minulo.');
-  if (zpet && zpet < tam) throw new Chyba('Návrat nemůže být dřív než odlet.');
-  return { z, do: kam, tam, zpet };
-}
 
 const naVen = w => ({
-  id: w.id, typ: w.typ, nazev: w.vlastni || w.nazev, url: w.url, let: w.let && JSON.parse(w.let), zdroj: w.zdroj, mena: w.mena,
+  id: w.id, typ: w.typ, nazev: w.vlastni || w.nazev, url: w.url, zdroj: w.zdroj, mena: w.mena,
   puvodni: w.puvodni, min30: w.min30, obchod: w.obchod, obrazek: w.obrazek, kod: !!w.kod, sklad: w.sklad, prah: w.prah, cil: w.cil, chyba: w.chyba, overujeme: w.podezrela, zkontrolovano: w.zkontrolovano,
   historie: historie(w.polozka),
 });
-const HL = `SELECT h.id,h.typ,h.nazev vlastni,h.prah,h.cil,h.polozka,p.nazev,p.url,p.let,p.zdroj,p.mena,p.puvodni,p.min30,p.kod,p.obchod,p.obrazek,p.sklad,p.chyba,p.podezrela,p.zkontrolovano
-  FROM hlidky h JOIN polozky p ON p.id=h.polozka WHERE h.uzivatel=?`;
+const HL = `SELECT h.id,h.typ,h.nazev vlastni,h.prah,h.cil,h.polozka,p.nazev,p.url,p.zdroj,p.mena,p.puvodni,p.min30,p.kod,p.obchod,p.obrazek,p.sklad,p.chyba,p.podezrela,p.zkontrolovano
+  FROM hlidky h JOIN polozky p ON p.id=h.polozka WHERE h.uzivatel=? AND h.typ<>'letenka'`;
 const hlidka = (u, id) => {
   const w = q(HL + ' AND h.id=?').get(u, Number(id));
   if (!w) throw new Chyba('Hlídka neexistuje.', 404);
@@ -105,7 +91,7 @@ const verejne = {
 };
 
 const api = {
-  'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, jazyk: u.jazyk, klicPush, mailZapnuty, letenky: letenkyZapnute(), neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
+  'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, jazyk: u.jazyk, klicPush, mailZapnuty, neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
   'PATCH ja': ({ u, b }) => { q('UPDATE uzivatele SET mail=?, jazyk=? WHERE id=?').run('mail' in b ? +!!b.mail : u.mail, ['cs', 'en'].includes(b.jazyk) ? b.jazyk : u.jazyk, u.id); return { ok: true }; },
   'DELETE ja': async ({ u, b }) => {
     if (!await hesloSedi(String(b.heslo ?? '').slice(0, 200), u.heslo)) throw new Chyba('Heslo nesedí.', 403);
@@ -155,7 +141,6 @@ const api = {
   },
   'POST nahled': async ({ u, b }) => {
     omez('nahled:' + u.id, 40, 36e5);
-    if (b.let) return { ...await cenaLetenky(letZ(b.let)) };
     const v = zAdresy(overUrl(b.url).href);
     if (v) return cenaVyrobku(v.slug, v.varianta);
     const html = await stahni(b.url), r = vytahni(html);
@@ -165,20 +150,14 @@ const api = {
   'POST hlidky': async ({ u, b }) => {
     omez('pridat:' + u.id, 60, 36e5);
     if (q('SELECT count(*) n FROM hlidky WHERE uzivatel=?').get(u.id).n >= MAX_HLIDEK) throw new Chyba(`Najednou lze sledovat nejvýš ${MAX_HLIDEK} položek.`);
-    const typ = ['zbozi', 'letenka', 'sluzba'].includes(b.typ) ? b.typ : 'zbozi';
+    const typ = ['zbozi', 'sluzba'].includes(b.typ) ? b.typ : 'zbozi';
     const prah = prahZ(b.prah), cil = castka(b.cil, false), jmeno = text(b.nazev, 160);
     const zadana = castka(b.cena, false);
     let p, prvni;
-    if (typ === 'letenka') {
-      const l = letZ(b.let), rucne = !letenkyZapnute();
-      const k = `let:${l.z}-${l.do}:${l.tam}:${l.zpet ?? ''}`;
-      p = { klic: rucne ? `u${u.id}:${k}` : k, zdroj: rucne ? 'rucne' : 'let', url: null, let: JSON.stringify(l), kotva: null, nazev: `${l.z} → ${l.do}` };
-      if (rucne) prvni = { cena: castka(b.cena), mena: 'CZK' };
-      else prvni = q('SELECT id FROM polozky WHERE klic=?').get(p.klic) ? null : await cenaLetenky(l).catch(e => { if (e.kod === 502) throw e; return null; });
-    } else if (b.rucne) {
+    if (b.rucne) {
       const url = b.url ? overUrl(b.url).href : null;
       if (!jmeno) throw new Chyba('Vyplňte název.');
-      p = { klic: `u${u.id}:${url ?? crypto.randomUUID()}`, zdroj: 'rucne', url, let: null, kotva: null, nazev: jmeno };
+      p = { klic: `u${u.id}:${url ?? crypto.randomUUID()}`, zdroj: 'rucne', url, kotva: null, nazev: jmeno };
       prvni = { cena: castka(b.cena), mena: 'CZK' };
     } else if (b.slug || zAdresy(overUrl(b.url).href)) {
       const v = b.slug ? { slug: b.slug, varianta: b.varianta || null } : zAdresy(overUrl(b.url).href);
@@ -186,10 +165,10 @@ const api = {
       prvni = await cenaVyrobku(v.slug, v.varianta);
       // Bez zvolené varianty ukazuje Zboží.cz výchozí, a ta se může změnit. Proto ji uložíme.
       const url = adresa(v.slug, v.varianta || prvni.varianta);
-      p = { klic: url, zdroj: 'srovnani', url, let: null, kotva: null, nazev: prvni.nazev };
+      p = { klic: url, zdroj: 'srovnani', url, kotva: null, nazev: prvni.nazev };
     } else {
       const url = overUrl(b.url).href;
-      p = { klic: url, zdroj: 'web', url, let: null, kotva: null, nazev: jmeno || new URL(url).hostname };
+      p = { klic: url, zdroj: 'web', url, kotva: null, nazev: jmeno || new URL(url).hostname };
       if (!q('SELECT id FROM polozky WHERE klic=?').get(url)) {
         const html = await stahni(url);
         prvni = vytahni(html);
@@ -205,8 +184,8 @@ const api = {
     }
     const now = Date.now();
     const id = transakce(() => {
-      q('INSERT OR IGNORE INTO polozky(klic,zdroj,url,let,kotva,obchod,obrazek,nazev,mena,puvodni,min30,kod,sklad,zkontrolovano,dalsi) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .run(p.klic, p.zdroj, p.url, p.let, p.kotva, prvni?.obchod ?? null, prvni?.obrazek ?? null, p.nazev, prvni?.mena ?? 'CZK', prvni?.puvodni ?? null, prvni?.min30 ?? null, +!!prvni?.kod, prvni?.sklad == null ? null : +prvni.sklad,
+      q('INSERT OR IGNORE INTO polozky(klic,zdroj,url,kotva,obchod,obrazek,nazev,mena,puvodni,min30,kod,sklad,zkontrolovano,dalsi) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(p.klic, p.zdroj, p.url, p.kotva, prvni?.obchod ?? null, prvni?.obrazek ?? null, p.nazev, prvni?.mena ?? 'CZK', prvni?.puvodni ?? null, prvni?.min30 ?? null, +!!prvni?.kod, prvni?.sklad == null ? null : +prvni.sklad,
           prvni ? now : null, p.zdroj === 'rucne' ? null : now + (prvni ? 6 : 1) * 36e5);
       const pid = q('SELECT id FROM polozky WHERE klic=?').get(p.klic).id;
       if (prvni && !historie(pid).length) q('INSERT INTO ceny VALUES(?,?,?)').run(pid, now, prvni.cena);

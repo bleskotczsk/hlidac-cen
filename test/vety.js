@@ -15,9 +15,9 @@ export function vety() {
     for (const m of s.matchAll(/\b(?:t|preklad)\(((?:[^()']|\([^()]*\)|'(?:[^'\\]|\\.)*')*)\)/g)) for (const x of m[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)) if (/\p{L}{2}/u.test(x[1])) V.add(x[1]);
     for (const m of s.matchAll(/\bsklon\((?:[^()']|\((?:[^()]|\([^()]*\))*\))*?((?:, '[^']*'){3})\)/g)) { const [a, , c] = [...m[1].matchAll(/'([^']*)'/g)].map(x => x[1]); V.add(a); V.add(c); }
     // konstanty s popisky, které se překládají až při vykreslení
-    for (const m of s.matchAll(/^const (?:TYPY|LETISTE|RAZENI|PRAHY) = .*$/gm)) for (const x of m[0].matchAll(/'([^']*)'/g)) V.add(x[1]);
+    for (const m of s.matchAll(/^const (?:TYPY|RAZENI|PRAHY) = .*$/gm)) for (const x of m[0].matchAll(/'([^']*)'/g)) V.add(x[1]);
   }
-  for (const x of ['Domů', 'Upozornění', 'Nastavení', 'Vše', 'Letenka', 'Služba', 'Barva', 'Velikost', 'Provedení', 'Paměť', 'Připojení', 'Základní', 'Ostatní', 'Univerzální', 'nejlevnější', 'nejdražší', 'Podle zařízení', 'Světlý', 'Tmavý']) V.add(x);
+  for (const x of ['Domů', 'Upozornění', 'Nastavení', 'Vše', 'Služba', 'Barva', 'Velikost', 'Provedení', 'Paměť', 'Připojení', 'Základní', 'Ostatní', 'Univerzální', 'nejlevnější', 'nejdražší', 'Podle zařízení', 'Světlý', 'Tmavý']) V.add(x);
   for (const x of ['zbozi', 'hledani', 'prvni', 'druh']) V.delete(x);
   return [...V];
 }

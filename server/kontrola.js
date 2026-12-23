@@ -2,7 +2,6 @@ import { q, historie, transakce } from './db.js';
 import { stahni, Chyba } from './stahni.js';
 import { vytahni } from './extract.js';
 import { cenaVyrobku, zAdresy } from './katalog.js';
-import { cenaLetenky } from './letenky.js';
 import { oznam } from './oznam.js';
 import { analyza, maUpozornit, kc, pct } from '../public/cena.js';
 
@@ -11,7 +10,6 @@ const INTERVAL = Number(process.env.INTERVAL_HODIN || 6) * HOD;
 const rozptyl = x => Math.round(x * (0.9 + Math.random() * 0.2));
 
 export async function zjisti(p) {
-  if (p.zdroj === 'let') return cenaLetenky(JSON.parse(p.let));
   if (p.zdroj === 'srovnani') { const v = zAdresy(p.url); return cenaVyrobku(v.slug, v.varianta); }
   const r = vytahni(await stahni(p.url), p.kotva ? JSON.parse(p.kotva) : null);
   if (!r) throw new Chyba(p.kotva ? 'Stránka se změnila a cenu na ní už nenacházíme.' : 'Na stránce jsme nenašli cenu.');
@@ -59,10 +57,6 @@ export function zkontroluj(p) {
 }
 async function proved(p) {
   const now = Date.now();
-  if (p.zdroj === 'let' && JSON.parse(p.let).tam < new Date(now).toISOString().slice(0, 10)) {
-    q('UPDATE polozky SET dalsi=NULL, chyba=? WHERE id=?').run('Let už odletěl, sledování skončilo.', p.id);
-    return;
-  }
   try {
     const r = await zjisti(p);
     if (r.mena !== p.mena) throw new Chyba(`Stránka teď ukazuje cenu v jiné měně (${r.mena}).`);
@@ -83,7 +77,7 @@ export function spustPlanovac() {
     zaneprazdnen = true;
     try {
       q('DELETE FROM relace WHERE plati<?').run(Date.now());
-      await Promise.all(q('SELECT * FROM polozky WHERE dalsi<=? ORDER BY dalsi LIMIT 100').all(Date.now()).map(zkontroluj));
+      await Promise.all(q("SELECT * FROM polozky WHERE dalsi<=? AND zdroj<>'let' ORDER BY dalsi LIMIT 100").all(Date.now()).map(zkontroluj));
     } catch (e) { console.error('Plánovač:', e); } finally { zaneprazdnen = false; }
   };
   setInterval(kolo, 60e3).unref();

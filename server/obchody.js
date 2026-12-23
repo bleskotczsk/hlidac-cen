@@ -17,7 +17,8 @@ fs.mkdirSync(MAPY, { recursive: true });
 
 const domena = h => h.toLowerCase().replace(/^www\./, '');
 // Velké obchody, které v názvu na Zboží.cz doménu nemají
-const ZNAME = { planeo: 'planeo.cz', datart: 'datart.cz', comfor: 'comfor.cz', sportisimo: 'sportisimo.cz', megapixel: 'megapixel.cz', fotolab: 'fotolab.cz', 'dr.max lékárna': 'drmax.cz', 'benu lékárna': 'benu.cz', 'fotoškoda': 'fotoskoda.cz', queens: 'queens.cz', 't-mobile': 't-mobile.cz', 'husky cz': 'huskycz.cz', naboso: 'naboso.cz' };
+const ZNAME = { planeo: 'planeo.cz', datart: 'datart.cz', comfor: 'comfor.cz', sportisimo: 'sportisimo.cz', megapixel: 'megapixel.cz', fotolab: 'fotolab.cz', 'dr.max lékárna': 'drmax.cz', 'benu lékárna': 'benu.cz', 'fotoškoda': 'fotoskoda.cz', queens: 'queens.cz', 't-mobile': 't-mobile.cz', 'husky cz': 'huskycz.cz', naboso: 'naboso.cz',
+  'inpraise computers': 'inpraise.cz', 'jirno - store & servis': 'jirno.cz', 'bohemia computers': 'bohemiapc.cz', 'suntech computer s.r.o.': 'suntech.cz', 'elektro oáza': 'oaza.cz', 'dno elektro': 'dno.cz', 'eo computers': 'eo.cz', veashop: 'veashop.cz', 'kamerový svět': 'kamerovysvet.cz', 'xevos store': 'xevos.store', 'penta cz s.r.o.': 'penta.cz', sanitino: 'sanitino.cz', 'pekro - prodejem služby nekončí': 'pekro.cz', 'mobil pohotovost': 'mp.cz', 'mobilprovás': 'mobilprovas.cz', 'jarabák': 'jarabak.cz', 'lékárna ave': 'lekarnaave.cz', 'moje lékárna (sanovia, s.r.o.)': 'mojelekarna.cz', 'pemi drogerie': 'pemi.cz', '4kids': '4kids.cz', 'elektro dvořák': 'elektrodvorak.cz', sevt: 'sevt.cz', bauhaus: 'bauhaus.cz', 'siko koupelny & kuchyně': 'siko.cz', 'knihy dobrovský': 'knihydobrovsky.cz', martinus: 'martinus.cz' };
 // Tyhle obchody roboty nepouštějí, takže adresu jejich hledání zjistit neumíme; pro člověka funguje
 const HLEDANI = { 'alza.cz': 'https://www.alza.cz/search.htm?exps=%DOTAZ%', 'mironet.cz': 'https://www.mironet.cz/ProductList/showSearch?EXPS=%DOTAZ%', 'smarty.cz': 'https://www.smarty.cz/Vyhledavani?query=%DOTAZ%', 'allegro.cz': 'https://allegro.cz/vyhledavani?string=%DOTAZ%', 'datart.cz': 'https://www.datart.cz/vyhledavani?q=%DOTAZ%', 'lekarna.cz': 'https://www.lekarna.cz/vyhledavani/?query=%DOTAZ%', 'expert.cz': 'https://www.expert.cz/exec/search.aspx?exps=%DOTAZ%' };
 export function domenaZJmena(o) {
@@ -229,7 +230,7 @@ export async function najdiHledanim(hledani, nabidka) {
   return overCenou(vysledkyHledani(s.html, s.url, A), nabidka);
 }
 
-/** Kam poslat kupujícího: stránka výrobku → hledání v obchodě → první stránka, kterou v tom obchodě najde vyhledávač. */
+/** Kam poslat kupujícího: ověřená stránka výrobku → první stránka, kterou v tom obchodě najde vyhledávač. */
 const bezi = new Map();
 export function odkaz(nabidka) {
   const klic = `${nabidka.obchodId ?? nabidka.obchod}|${nabidka.nazev}`.slice(0, 400), z = q('SELECT url,druh FROM odkazy WHERE klic=? AND cas > ? - CASE druh WHEN \'vyrobek\' THEN 7 ELSE 1 END * 86400000').get(klic, Date.now());
@@ -245,9 +246,12 @@ export function odkaz(nabidka) {
   })().finally(() => bezi.delete(klic)));
   return bezi.get(klic);
 }
-export const nahradni = (o, n) => o.hledani ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: prvniVysledek(o.web, n.nazev), druh: 'prvni' };
+// Na tržišti jednotlivé nabídky rychle mizí a vyhledávač by otevřel neplatnou, tam je jistější jeho vlastní hledání
+const TRZISTE = new Set(['allegro.cz']);
+export const jeTrziste = web => TRZISTE.has(domena(new URL(web).hostname));
+export const nahradni = (o, n) => o.hledani && jeTrziste(o.web) ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: prvniVysledek(o.web, n.nazev), druh: 'prvni' };
 
-/** Pro klik: když přesná stránka není hotová do 6 s, pošleme člověka aspoň do hledání v obchodě. */
+/** Pro klik: když přesná stránka není hotová do 6 s, pošleme člověka na první výsledek vyhledávače. */
 export async function odkazHned(nabidka) {
   const r = await Promise.race([odkaz(nabidka).catch(() => null), new Promise(ok => setTimeout(ok, 6000).unref())]);
   if (r) return r.url;

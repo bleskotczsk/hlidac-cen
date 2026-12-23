@@ -149,12 +149,11 @@ let s;
 try { s = JSON.parse(localStorage.getItem(KL)); } catch { /* bez úložiště */ }
 const uloz = () => { try { localStorage.setItem(KL, JSON.stringify(s)); } catch { /* bez úložiště */ } };
 async function stav(znovu) {
-  if (s && !znovu) return s;
-  const { hlidky: h } = await soubor('vitrina'), posun = Date.now() - h.cas, d = n => { const x = new Date(Date.now() + n * 864e5); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-  // Letenka je smyšlená, ať je odlet vždycky v budoucnu; ceny zboží jsou skutečné a s časem se neposouvají
-  s = { dalsi: 20, upozorneni: h.upozorneni.map(u => ({ ...u, precteno: 0 })), hlidky: h.hlidky.map(w => ({ ...zaklad, ...w, historie: w.let ? w.historie.map(([t, c]) => [t + posun, c]) : w.historie, let: w.let ? { ...w.let, tam: d(w.let.tam), zpet: d(w.let.zpet) } : null, zkontrolovano: w.let ? Date.now() : h.cas })) };
+  if (s && !znovu) { if (s.hlidky.some(w => w.typ === 'letenka')) { s.hlidky = s.hlidky.filter(w => w.typ !== 'letenka'); uloz(); } return s; }
+  const { hlidky: h } = await soubor('vitrina');
+  s = { dalsi: 20, upozorneni: h.upozorneni.map(u => ({ ...u, precteno: 0 })), hlidky: h.hlidky.map(w => ({ ...zaklad, ...w, zkontrolovano: h.cas })) };
   // Co si člověk přidal sám ve starší ukázce, zůstane
-  try { for (const w of JSON.parse(localStorage.getItem('hlidac-cen-ukazka-1'))?.hlidky ?? []) if (w.id >= 20) { s.hlidky.unshift({ ...w, id: s.dalsi++, obrazek: /^data:/.test(w.obrazek ?? '') ? w.obrazek : null }); } localStorage.removeItem('hlidac-cen-ukazka-1'); } catch { /* bez úložiště */ }
+  try { for (const w of JSON.parse(localStorage.getItem('hlidac-cen-ukazka-1'))?.hlidky ?? []) if (w.id >= 20 && w.typ !== 'letenka') { s.hlidky.unshift({ ...w, id: s.dalsi++, obrazek: /^data:/.test(w.obrazek ?? '') ? w.obrazek : null }); } localStorage.removeItem('hlidac-cen-ukazka-1'); } catch { /* bez úložiště */ }
   uloz(); return s;
 }
 
@@ -196,13 +195,12 @@ export async function api(m, cesta, b = {}) {
   }
   await stav();
   const [a, id, co] = cesta.split('/'), w = id && s.hlidky.find(x => x.id === Number(id));
-  if (a === 'ja') { if (m === 'DELETE') await stav(true); return { ukazka: true, letenky: false, neprectene: s.upozorneni.filter(x => !x.precteno).length }; }
+  if (a === 'ja') { if (m === 'DELETE') await stav(true); return { ukazka: true, neprectene: s.upozorneni.filter(x => !x.precteno).length }; }
   if (a === 'upozorneni') { if (m === 'POST') { s.upozorneni.forEach(x => x.precteno = 1); uloz(); } return structuredClone(s.upozorneni); }
   if (a !== 'hlidky') chyba('V ukázce není k dispozici.');
   if (m === 'GET') return structuredClone(s.hlidky);
   if (!id) {
-    const n = { ...zaklad, id: s.dalsi++, typ: b.typ, prah: b.prah, cil: b.cil, url: b.url || null, obrazek: b.obrazek ?? null, obchod: b.obchod ?? null, zkontrolovano: Date.now(), historie: b.historie?.length ? b.historie : [[Date.now(), cislo(b.cena)]], nazev: b.nazev, let: b.let ?? null };
-    if (b.typ === 'letenka') n.nazev ||= `${b.let.z} → ${b.let.do}`;
+    const n = { ...zaklad, id: s.dalsi++, typ: b.typ, prah: b.prah, cil: b.cil, url: b.url || null, obrazek: b.obrazek ?? null, obchod: b.obchod ?? null, zkontrolovano: Date.now(), historie: b.historie?.length ? b.historie : [[Date.now(), cislo(b.cena)]], nazev: b.nazev };
     if (!n.nazev) chyba('Vyplňte název.');
     s.hlidky.unshift(n); uloz(); return structuredClone(n);
   }
