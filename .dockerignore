@@ -3,3 +3,11 @@ data
 dist
 .env
 .git
+*.zip
+public/snimek.json
+public/vitrina.json
+public/obchody.json
+public/karty-*.json
+public/zbozi-*.json
+public/fotky-*.json
+public/loga-*.json

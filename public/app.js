@@ -96,7 +96,7 @@ function prehled() {
     $('#odd .oddeleni').innerHTML = vyloha.oddeleni.map(o => { const d = ODDELENI.find(x => x.id === o.id); return `<a href="#k-${o.id}" style="--t:${d.ton}"><b>${d.nazev}</b><small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small><img src="oddeleni/${o.id}.webp" alt="" loading="lazy"></a>`; }).join('');
     $('#obl .mriz').innerHTML = vyloha.oblibene.map(kartaVyrobku).join('');
     $('#slev').hidden = !(vyloha.slevy?.length > 2); $('#slev .mriz').innerHTML = (vyloha.slevy ?? []).map(kartaVyrobku).join('');
-    dohledejObrazky(app);
+    dohledejObrazky(app); dohledejCeny();
   };
   const ned = nedavne(); $('#nedavne').hidden = !ned.length; $('#nedavne .mriz').innerHTML = ned.map(kartaVyrobku).join(''); dohledejObrazky(app);
   if (vyloha) kresliVylohu(); else api('GET', 'vitrina').then(v => { vyloha = v; kresliVylohu(); }).catch(() => {});
@@ -174,7 +174,20 @@ const obchodu = n => sklon(n, 'obchod', 'obchody', 'obchodů');
 // Karty, které už člověk viděl: při otevření výrobku z nich hned ukážeme název, fotku a cenu
 const karty = new Map();
 const kartaVyrobku = v => { karty.set(v.slug + (v.varianta ? '/' + v.varianta : ''), v); return `<a class="karta" href="#v-${v.slug}${v.varianta ? '/' + v.varianta : ''}" data-slug="${v.slug}">${fotka(v, v.pokles >= 5 ? `<i class="stitek sleva">−${pct(v.pokles)}</i>` : v.minrok ? '<i class="stitek dno">nejlevněji za rok</i>' : '')}<strong>${esc(v.nazev)}</strong>${v.pameti?.length > 1 ? `<small class="pam">${esc(v.pameti.join(', '))}</small>` : ''}
-  ${v.od ? `<span class="radek"><span class="cena">${cena(v.od)}</span>${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}</span>` : `<small class="ceka">${v.obchodu === 0 ? 'Teď ho nikdo nenabízí' : 'Klepnutím zjistíte ceny'}</small>`}</a>`; };
+  ${cenaKarty(v)}</a>`; };
+const cenaKarty = v => v.od ? `<span class="radek"><span class="cena">${cena(v.od)}</span>${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}</span>` : `<small class="ceka">${v.obchodu === 0 ? 'Teď ho nikdo nenabízí' : 'Klepnutím zjistíte ceny'}</small>`;
+// Kartám bez ceny ji zjistíme, až když jsou vidět. Nejvýš tři najednou, ať nezdržují otevřený výrobek.
+const naRade = []; let ptaSe = 0;
+const videt = UKAZKA || !window.IntersectionObserver ? null : new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) { videt.unobserve(x.target); naRade.push(x.target); } dalsiCena(); }, { rootMargin: '100px' });
+function dalsiCena() {
+  while (ptaSe < 3 && naRade.length) {
+    const el = naRade.shift(), v = el.isConnected && karty.get(el.dataset.slug);
+    if (!v || v.obchodu != null) continue;
+    ptaSe++;
+    api('POST', 'vyrobek', { slug: v.slug }).then(r => { v.od = r.od; v.obchodu = r.obchodu; const c = $('.ceka', el); if (c) c.outerHTML = cenaKarty(v); }).catch(() => {}).finally(() => { ptaSe--; dalsiCena(); });
+  }
+}
+const dohledejCeny = () => { if (videt) for (const c of app.querySelectorAll('.karta .ceka')) { const el = c.closest('.karta'); if (karty.get(el.dataset.slug)?.obchodu == null) videt.observe(el); } };
 const NEDAVNE = 'hc-nedavne' + (UKAZKA ? '-2' : '');
 const nedavne = () => { try { return JSON.parse(localStorage.getItem(NEDAVNE)) ?? []; } catch { return []; } };
 const zapamatuj = v => { try { localStorage.setItem(NEDAVNE, JSON.stringify([v, ...nedavne().filter(x => x.slug !== v.slug)].slice(0, 10))); } catch { /* bez úložiště */ } };
@@ -234,7 +247,7 @@ async function oddeleni(id) {
     const KAT = 12, kat = moje.kategorii, vse = moje.vsechny || kat.length <= KAT + 2; // dlouhý seznam kategorií sbalíme, zvolená zůstane vidět
     $('.filtr').innerHTML = [{ nazev: '', pocet: kat.reduce((n, x) => n + x.pocet, 0) }, ...kat.filter((x, i) => vse || i < KAT || x.nazev === moje.kategorie)].map(x => `<button type="button" data-kat="${esc(x.nazev)}">${esc(x.nazev || 'Vše')} <span>${x.pocet}</span></button>`).join('') + (vse ? '' : `<button type="button" data-vic>Další kategorie (${kat.length - KAT})</button>`);
     app.querySelectorAll('[data-kat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kat === (moje.kategorie ?? '')));
-    $('#nalezene').innerHTML = moje.vysledky.map(kartaVyrobku).join('') || '<p class="prazdno">Tohle oddělení se teprve plní.</p>'; dohledejObrazky(app);
+    $('#nalezene').innerHTML = moje.vysledky.map(kartaVyrobku).join('') || '<p class="prazdno">Tohle oddělení se teprve plní.</p>'; dohledejObrazky(app); dohledejCeny();
     $('#dalsi').hidden = moje.vysledky.length >= moje.celkem;
   };
   const obnov = () => zkus(async () => { const r = await nacti(0); Object.assign(moje, { vysledky: r.vysledky, celkem: r.celkem, kategorii: r.kategorie }); if (platne()) kresli(); });

@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyza, maUpozornit, DEN } from '../public/cena.js';
@@ -105,4 +109,20 @@ test('varianty: paměť, barva, velikost', async () => {
   assert.equal(nazevVarianty('Kingston NV3 SSD 500 GB NVMe (SNV3S/500G)', '1 TB'), 'Kingston NV3 SSD 1 TB NVMe');
   assert.equal(nazevVarianty('Samsung 43" LED (UE43U8072HUXXH)', '55"'), 'Samsung 55" LED');
   assert.equal(nazevVarianty('Apple iPhone 17', '512 GB černý'), 'Apple iPhone 17, 512 GB černý');
+});
+
+test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-zaklad-'));
+  try {
+    const kod = `const k = await import(${JSON.stringify(new URL('../server/katalog.js', import.meta.url).href)});
+      const n = k.naplnZaklad(), h = k.hledej('pračka bosch'), v = k.vitrina();
+      const d = k.hledej('kávovar delonghi').vysledky[0].kategorie;
+      console.log(JSON.stringify({ n, d, podruhe: k.naplnZaklad(), prvni: h.vysledky[0], oddeleni: v.oddeleni.length, vyber: v.oblibene, slevy: v.slevy.length, radit: k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' }).vysledky.length }));`;
+    const r = JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', kod], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
+    assert.ok(r.n > 2000); assert.equal(r.podruhe, 0);
+    assert.equal(r.prvni.kategorie, 'Pračky'); assert.match(r.d, /ávovar/);
+    assert.deepEqual([r.oddeleni, r.slevy, r.radit], [18, 0, 30]);
+    // obchodu: null znamená „zatím nevíme“, prohlížeč si o cenu řekne sám
+    assert.ok(r.vyber.length === 15 && [r.prvni, ...r.vyber].every(x => x.od === null && x.obchodu === null));
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });

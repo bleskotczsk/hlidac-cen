@@ -1,0 +1,35 @@
+# Vlastní server: DOMENA=hlidac.example.cz docker compose up -d --build
+services:
+  aplikace:
+    build: .
+    restart: unless-stopped
+    environment:
+      VEREJNA_URL: https://${DOMENA:?Doplňte DOMENA do souboru .env}
+      ZA_PROXY: "1"
+      REGISTRACE: ${REGISTRACE:-}
+      TRAVELPAYOUTS_TOKEN: ${TRAVELPAYOUTS_TOKEN:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_OD: ${MAIL_OD:-}
+    volumes:
+      - data:/data
+  # Caddy si sám vyřídí a obnovuje certifikát pro HTTPS
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [aplikace]
+    ports: ["80:80", "443:443"]
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy:/data
+configs:
+  caddyfile:
+    content: |
+      ${DOMENA} {
+        encode
+        reverse_proxy aplikace:3000
+      }
+volumes:
+  data:
+  caddy:

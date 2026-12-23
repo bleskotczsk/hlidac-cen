@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { q, historie, transakce } from './db.js';
+import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
 import { hledej, vyrobek, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
@@ -74,7 +74,10 @@ function prihlas(res, req, uzivatel) {
   const s = VEREJNA_URL.startsWith('https:') ? '; Secure' : '';
   res.setHeader('set-cookie', `hc=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ROK / 1000}${s}`);
 }
-const ip = req => process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim() : req.socket.remoteAddress;
+// Railway hlavičku X-Real-IP vždy přepisuje, jinde by si ji mohl návštěvník vymyslet
+const NA_RAILWAY = !!process.env.RAILWAY_PROJECT_ID;
+const ip = req => process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
+  : NA_RAILWAY && req.headers['x-real-ip'] || req.socket.remoteAddress;
 
 const verejne = {
   'POST registrace': async ({ b, req, res }) => {
@@ -307,5 +310,7 @@ export const server = http.createServer(async (req, res) => {
 });
 
 const PORT = Number(process.env.PORT ?? 3000);
-server.listen(PORT, () => console.log(`HlídačCen běží na http://localhost:${server.address().port}`));
+server.listen(PORT, () => console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`));
+if (NA_RAILWAY && !process.env.RAILWAY_VOLUME_MOUNT_PATH) console.error('POZOR: Není připojený disk (Volume). Účty a historie cen se při příštím nasazení smažou.');
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { db.close(); process.exit(0); });
 if (process.env.PLANOVAC !== '0') { spustPlanovac(); if (process.env.KATALOG !== '0') { hlidejKatalog(); ucSe(); } }

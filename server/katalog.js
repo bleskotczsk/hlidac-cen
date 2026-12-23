@@ -72,8 +72,16 @@ const SEMINKA = `apple-iphone-17 samsung-galaxy-s25 sony-wh-1000xm5 jbl-flip-5 b
   rychlovarna-konvice-taurus-aroa-premium oral-b-io6 philips-lumea-bri976-00 lego-75461-star-wars-zvetsena-minifigurka-darth-vadera
   kocarek-x-lander-x-run-2013 nokian-line-205-55-r16-91-h adidas-samba-id2054 makita-ddf485 matrace-gilda xiaomi-electric-scooter-4
   pampers-sensitive husqvarna-automower-305 msi-geforce-rtx-2070-aero-8g`.split(/\s+/);
+/** Nový server zná jen názvy, a nepoznal by pračku od odsavače. Do prázdné databáze proto dáme výrobky s kategoriemi, ceny si načte sám. */
+export function naplnZaklad(soubor = path.join(import.meta.dirname, 'zaklad.json')) {
+  if (q('SELECT 1 FROM vyrobky LIMIT 1').get()) return 0;
+  const z = JSON.parse(fs.readFileSync(soubor, 'utf8'));
+  transakce(() => { for (const [slug, nazev, k, obchodu, foto] of z.vyrobky) ulozVyrobek({ slug, nazev, obrazek: foto && obrazek('https://' + foto), od: null, obchodu }, z.kategorie[k], 0, null); });
+  return z.vyrobky.length;
+}
 export function ucSe() {
   let bezi = false;
+  try { naplnZaklad(); } catch (e) { console.error('Základní výrobky:', e.message); }
   const fronta = q('SELECT 1 FROM vyrobky WHERE precteno IS NOT NULL LIMIT 1').get() ? [] : [...SEMINKA];
   const krok = async () => {
     if (bezi) return;
@@ -98,6 +106,7 @@ export function hledej(dotaz, od = 0, pocet = 24) {
   return { celkem: slugy.length, stav: stavKatalogu(), vysledky: slugy.slice(od, od + pocet).map(slug => naKartu(slug, zname.get(slug))) };
 }
 function serad(dotaz) {
+  dotaz = dotaz.replace(/delonghi/gi, 'de longhi'); // v katalogu se značka píše dvěma slovy
   // Paměť bývá varianta výrobku a v názvu není. Hledáme bez ní, výrobky s ní v názvu jen posuneme výš.
   const pamet = rozeberVariantu(dotaz).pamet, bezPameti = pamet ? dotaz.replace(/(\d+\s*(gb)?\s*[/+]\s*)?\d+\s*(gb|tb)(?![a-z])/gi, ' ') : dotaz;
   const sl = slova(slova(bezPameti).join('').length > 1 ? bezPameti : dotaz);
@@ -131,7 +140,7 @@ function serad(dotaz) {
 /** Úvodní stránka: ceny výrobků na regálu, oddělení s fotkou a zboží, které prodává nejvíc obchodů. */
 export function vitrina() {
   const podle = new Map();
-  for (const z of q("SELECT * FROM vyrobky WHERE obchodu>0 AND od IS NOT NULL AND obrazek IS NOT NULL AND kat IS NOT NULL ORDER BY obchodu DESC").iterate()) {
+  for (const z of q("SELECT * FROM vyrobky WHERE obchodu>0 AND obrazek IS NOT NULL AND kat IS NOT NULL ORDER BY obchodu DESC").iterate()) {
     const o = oddeleniPro(z.kat); if (!o) continue;
     const s = podle.get(o.id) ?? podle.set(o.id, { id: o.id, pocet: 0, vzor: [] }).get(o.id);
     s.pocet++;
@@ -146,19 +155,19 @@ export function vitrina() {
     oblibene: [0, 1].flatMap(i => l.map(s => s.vzor[i]).filter(Boolean)).slice(0, 15).map(z => naKartu(z.slug, z)),
   };
 }
-const RAZENI = { obchody: 'obchodu DESC', nejlevnejsi: 'od', nejdrazsi: 'od DESC', slevy: 'pokles DESC, minrok DESC, obchodu DESC' };
+const RAZENI = { obchody: 'obchodu DESC', nejlevnejsi: 'od IS NULL, od', nejdrazsi: 'od DESC', slevy: 'pokles DESC, minrok DESC, obchodu DESC' };
 /** Výrobky jednoho oddělení, které už ze Zboží.cz známe. */
 export function vOddeleni(id, { kategorie, razeni = 'obchody', od = 0 } = {}, pocet = 30) {
   if (!ODDELENI.some(o => o.id === id)) throw new Chyba('Takové oddělení nemáme.', 404);
-  const kat_ = q('SELECT kat, count(*) n FROM vyrobky WHERE obchodu>0 AND od IS NOT NULL AND kat IS NOT NULL GROUP BY kat ORDER BY n DESC').all().filter(k => oddeleniPro(k.kat)?.id === id);
+  const kat_ = q('SELECT kat, count(*) n FROM vyrobky WHERE obchodu>0 AND kat IS NOT NULL GROUP BY kat ORDER BY n DESC').all().filter(k => oddeleniPro(k.kat)?.id === id);
   const chci = JSON.stringify(kat_.map(k => k.kat).filter(k => !kategorie || k === kategorie));
-  const kde = 'FROM vyrobky WHERE obchodu>0 AND od IS NOT NULL AND kat IN (SELECT value FROM json_each(?))';
+  const kde = 'FROM vyrobky WHERE obchodu>0 AND kat IN (SELECT value FROM json_each(?))';
   return {
     kategorie: kat_.map(k => ({ nazev: k.kat, pocet: k.n })), celkem: q('SELECT count(*) n ' + kde).get(chci).n,
     vysledky: q(`SELECT * ${kde} ORDER BY ${RAZENI[razeni] ?? RAZENI.obchody}, slug LIMIT ? OFFSET ?`).all(chci, pocet, od).map(z => naKartu(z.slug, z)),
   };
 }
-const naKartu = (slug, z) => ({ kategorie: z?.kat ?? null, slug, nazev: z?.nazev ?? nazevZ(slug), obrazek: z?.obrazek ?? null, od: z?.od ?? null, obchodu: z?.obchodu ?? null, pokles: z?.pokles || null, minrok: !!z?.minrok });
+const naKartu = (slug, z) => ({ kategorie: z?.kat ?? null, slug, nazev: z?.nazev ?? nazevZ(slug), obrazek: z?.obrazek ?? null, od: z?.od ?? null, obchodu: z?.obchodu && z.od == null ? null : z?.obchodu ?? null, pokles: z?.pokles || null, minrok: !!z?.minrok });
 
 const haler = x => x > 0 ? Math.round(x) / 100 : null;
 const logo = s => { try { const u = new URL(s); return u.protocol === 'https:' && /\.sdn\.cz$/.test(u.hostname) ? u.href : null; } catch { return null; } };

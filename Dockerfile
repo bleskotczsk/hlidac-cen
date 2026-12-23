@@ -4,9 +4,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY server server
 COPY public public
+COPY spustit.sh ./
 ENV NODE_ENV=production DATA_DIR=/data
-RUN mkdir /data && chown node /data
-USER node
-VOLUME /data
 EXPOSE 3000
-CMD ["node","--disable-warning=ExperimentalWarning","server/index.js"]
+CMD ["sh","spustit.sh"]

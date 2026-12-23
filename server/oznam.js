@@ -12,7 +12,8 @@ try { vapid = JSON.parse(fs.readFileSync(soubor, 'utf8')); } catch {
   vapid = webpush.generateVAPIDKeys();
   fs.writeFileSync(soubor, JSON.stringify(vapid), { mode: 0o600 });
 }
-export const VEREJNA_URL = (process.env.VEREJNA_URL || 'http://localhost:3000').replace(/\/$/, '');
+const { RAILWAY_PUBLIC_DOMAIN } = process.env;
+export const VEREJNA_URL = (process.env.VEREJNA_URL || (RAILWAY_PUBLIC_DOMAIN ? `https://${RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000')).replace(/\/$/, '');
 webpush.setVapidDetails(process.env.KONTAKT || (VEREJNA_URL.startsWith('https:') ? VEREJNA_URL : 'mailto:spravce@example.com'), vapid.publicKey, vapid.privateKey);
 export const klicPush = vapid.publicKey;
 const posta = process.env.SMTP_URL ? nodemailer.createTransport(process.env.SMTP_URL) : null;

@@ -16,11 +16,7 @@ npm start
 
 Aplikace běží na http://localhost:3000. Data jsou v `data/` (SQLite a klíče pro upozornění), tuto složku zálohujte.
 
-V Dockeru:
-
-```bash
-docker build -t hlidac-cen . && docker run -d -p 3000:3000 -v hlidac-data:/data -e VEREJNA_URL=https://vase-domena.cz hlidac-cen
-```
+**Nasazení na internet** (Railway nebo vlastní server) popisuje krok za krokem [SPUSTENI.md](SPUSTENI.md).
 
 Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci ani upozornění. Na Androidu zvolte v Chromu „Nainstalovat aplikaci“, na iPhonu v Safari „Sdílet“ a „Přidat na plochu“.
 
@@ -28,7 +24,7 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 
 | Proměnná | Význam |
 |---|---|
-| `VEREJNA_URL` | Veřejná adresa, např. `https://hlidac.example.cz`. S HTTPS zapne i zabezpečené cookies. |
+| `VEREJNA_URL` | Veřejná adresa, např. `https://hlidac.example.cz`. S HTTPS zapne i zabezpečené cookies. Na Railway se doplní sama. |
 | `TRAVELPAYOUTS_TOKEN` | Zapne automatické ceny letenek (Travelpayouts Data API). Bez něj se letenky zapisují ručně. |
 | `SMTP_URL`, `MAIL_OD` | Zapne upozornění e-mailem, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
 | `INTERVAL_HODIN` | Jak často kontrolovat ceny. Výchozí 6. |
@@ -59,7 +55,7 @@ Aplikace dodržuje `robots.txt`, na jednu doménu posílá nejvýš jeden dotaz 
 
 ## Vyhledávání zboží
 
-Názvy výrobků (přes 2 miliony) si server jednou týdně stáhne z veřejné mapy webu Zboží.cz do `data/katalog.db`. Zabere asi 250 MB, při obnově dočasně dvojnásobek, a první příprava trvá několik minut. Hledá se jen v tomto katalogu. Při psaní pole samo napovídá výrobky i kategorie. Po rozkliknutí výrobku se z veřejného rozhraní Zboží.cz (`/api/`, `robots.txt` ho povoluje) načtou nabídky všech obchodů včetně Alzy, Datartu nebo PLANEA, jejich hodnocení, loga, fotky, popis a parametry. Vývoj ceny a podobné zboží se dočítají zvlášť, aby se nabídky ukázaly hned. Ceny se drží 3 hodiny, starší (do 24 hodin) se zobrazí okamžitě a na pozadí se vymění za čerstvé. Když si Zboží.cz řekne o pomalejší tempo, aplikace zpomalí. Nabídky hluboko pod ostatními se vynechávají, bývá to příslušenství zařazené k výrobku omylem.
+Názvy výrobků (přes 3 miliony) si server jednou týdně stáhne z veřejné mapy webu Zboží.cz do `data/katalog.db`. Zabere asi 250 MB, při obnově dočasně dvojnásobek, a první příprava trvá několik minut. Hledá se jen v tomto katalogu. Při psaní pole samo napovídá výrobky i kategorie. Po rozkliknutí výrobku se z veřejného rozhraní Zboží.cz (`/api/`, `robots.txt` ho povoluje) načtou nabídky všech obchodů včetně Alzy, Datartu nebo PLANEA, jejich hodnocení, loga, fotky, popis a parametry. Vývoj ceny a podobné zboží se dočítají zvlášť, aby se nabídky ukázaly hned. Ceny se drží 3 hodiny, starší (do 24 hodin) se zobrazí okamžitě a na pozadí se vymění za čerstvé. Když si Zboží.cz řekne o pomalejší tempo, aplikace zpomalí. Nabídky hluboko pod ostatními se vynechávají, bývá to příslušenství zařazené k výrobku omylem.
 
 Fotky se načítají z obrázkového serveru Zboží.cz (`sdn.cz`), u výrobku je jich obvykle 4 až 8. Každá barva má vlastní sadu: po přepnutí barvy se vymění celá galerie a barvu má i tlačítko s náhledem. Fotky se stahují v rozlišení až 1200 px a než dorazí, je vidět jejich malý náhled. Letenky a služby fotku nemají, místo ní mají dlaždici s kódy letišť nebo názvem. Práva k fotkám mají jejich vlastníci.
 
@@ -67,9 +63,9 @@ Varianty (paměť, připojení, barva, velikost) rozpoznává `public/varianty.j
 
 Tlačítko „Koupit v obchodě“ vede přímo do obchodu (`server/obchody.js`). Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu a ověřuje podle názvu a ceny. Když ji nenajde, otevře hledání v obchodě, pak úvodní stránku obchodu a nakonec nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například PLANEO, TS Bohemia, Eldum), u nich přesná stránka zjistit nejde.
 
-Úvodní stránka má regál s vybranými výrobky a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Plní se výrobky, které server už zná, po prvním spuštění jsou proto prázdná. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
+Úvodní stránka má regál s vybranými výrobky a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Aby nebyla po prvním spuštění prázdná, nový server začíná se základem asi 2 800 výrobků (`server/zaklad.json`: názvy, kategorie a adresy fotek, bez cen). Cenu si karta vyžádá, jakmile je na obrazovce. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
 
-Kategorie se server učí postupně, čte jeden výrobek za minutu. Obecné dotazy typu „pračka“ jsou proto čím dál lepší, značka a model fungují hned.
+Další kategorie se server učí postupně, čte jeden výrobek za minutu. Obecné dotazy typu „pračka“ jsou proto čím dál lepší, značka a model fungují hned.
 
 Robots.txt tyto adresy povoluje, výsledky hledání a prokliky do obchodů ne, proto je aplikace nepoužívá a odkazuje na stránku výrobku. **Než službu otevřete veřejnosti, domluvte se se Zboží.cz (Seznam) na podmínkách užití dat.** Vyhledávání vypnete přes `KATALOG=0`.
 
