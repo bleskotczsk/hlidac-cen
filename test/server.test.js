@@ -179,6 +179,11 @@ test('oddělení: kategorie patří tam, kam mají', async () => {
   assert.deepEqual(['Mobilní telefony', 'Chytré hodinky', 'Robotické sekačky', 'Robotické vysavače', 'Kávovary a espressa', 'Sportovní kamery', 'Chlapecké tenisky', 'Dětské vlhčené ubrousky', 'Kojenecká výživa', 'Cosi neznámého', null].map(o),
     ['telefony', 'hodinky', 'dilna', 'domacnost', 'kuchyne', 'foto', 'moda', 'deti', 'deti', null, null]);
 });
+test('texty ze zdroje: značky a entity se nedostanou do aplikace', async () => {
+  const { rozeber } = await import('../server/katalog.js');
+  const r = rozeber({ product: { displayName: 'Hrnec &amp; poklice', description: 'Průměr&nbsp;24&ndash;26 cm, <b>Ra &gt;80</b>', images: [], cheapestOffers: { offers: [{ id: 1, price: 10000, displayName: 'Hrnec &quot;0&quot;', shop: { id: 1, displayName: 'A' } }] } } }, 'hrnec');
+  assert.deepEqual([r.nazev, r.popis, r.nabidky[0].nazev], ['Hrnec & poklice', 'Průměr 24–26 cm, Ra >80', 'Hrnec "0"']);
+});
 test('varianty: vlastní stránka i varianta téže stránky', async () => {
   const { rozeber, hledej } = await import('../server/katalog.js');
   const product = { displayName: 'TV 43"', images: [], variants: [

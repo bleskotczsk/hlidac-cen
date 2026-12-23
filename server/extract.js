@@ -18,7 +18,7 @@ export function cislo(s) {
 // Strojová hodnota ("1299.000") má vždy tečku jako desetinnou
 const strojove = v => /^\s*\d+(\.\d+)?\s*$/.test(String(v)) ? cislo(Number(v)) : cislo(v);
 
-const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', deg: '°', times: '×', reg: '®', trade: '™', euro: '€', bdquo: '„', ldquo: '“', rdquo: '”', sup2: '²', frac12: '½' };
 export const odent = s => s.replace(/&(#x?[\da-f]+|\w+);/gi, (m, e) => {
   if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m;
   const k = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1));

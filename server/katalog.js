@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA, q, transakce } from './db.js';
 import { stahni, stahniBajty, stahniJson, Chyba } from './stahni.js';
+import { odent } from './extract.js';
 import { rozeberVariantu, barva } from '../public/varianty.js';
 import { ODDELENI, REGAL, oddeleniPro } from '../public/oddeleni.js';
 import { analyza } from '../public/cena.js';
@@ -192,21 +193,21 @@ const poVetu = (t, n) => { if (t.length <= n) return t; const i = t.lastIndexOf(
 const parametry = p => (p.parameterGroups ?? []).flatMap(g => g?.parameters ?? []).filter(x => x?.displayName && x.displayValue && !/^ne$/i.test(x.displayValue)).slice(0, 14).map(x => [String(x.displayName).slice(0, 80), `${x.displayValue} ${x.displayAbbreviation ?? ''}`.trim().slice(0, 160)]);
 /** Výrobek z veřejného API Zboží.cz (robots.txt ho povoluje). Na rozdíl od stránky výrobku vrací nabídky všech obchodů, ne jen pěti nejlevnějších. */
 export function rozeber(odpoved, slug) {
-  const p = odpoved?.product, nazev = p?.parentDisplayName || p?.displayName;
+  const p = odpoved?.product, nazev = odent(String(p?.parentDisplayName || p?.displayName || ''));
   if (!nazev) throw new Chyba('Výrobek se nepodařilo přečíst. Zkuste to později.', 502);
   const vse = (p.cheapestOffers?.offers ?? []).map(o => ({
     id: String(o.id ?? ''), obchodId: o.shop?.id ?? null, foto: obrazek(o.image, 1200),
-    obchod: String(o.shop?.displayName ?? 'Neznámý obchod').slice(0, 80), nazev: String(o.displayName ?? '').slice(0, 200), cena: haler(o.price),
+    obchod: String(o.shop?.displayName ?? 'Neznámý obchod').slice(0, 80), nazev: odent(String(o.displayName ?? '')).slice(0, 200), cena: haler(o.price),
     doprava: o.delivery?.count > 0 ? Math.max(0, o.delivery.minPrice || 0) / 100 : null, skladem: o.availability === 'in_stock', pouzite: pouzite(String(o.displayName ?? ''), o.isBargainPurchase),
     hodnoceni: o.shop?.rating > 0 ? o.shop.rating : null, hodnotilo: o.shop?.overallRatingCount ?? 0, logo: logo(o.shop?.logo),
   })).filter(o => o.cena).sort((a, b) => a.cena - b.cena);
   const nabidky = bezOmylu(vse), varianty = (p.variants ?? []).filter((v, i, l) => v.normalizedName && v.shopCount && l.findIndex(x => x.normalizedName === v.normalizedName && x.shopCount) === i);
   return {
-    id: p.id, slug, galerie: galerie([varianty.find(v => v.normalizedName === p.normalizedNameExt)?.image, ...(p.images ?? []), p.image], nabidky.map(o => o.foto), varianty.some(v => barva(v.displayName)) ? 4 : 8), nazev: String(nazev).slice(0, 200), kategorie: String(p.category?.displayName ?? ''), obrazek: obrazek(p.image ?? p.images?.[0]),
+    id: p.id, slug, galerie: galerie([varianty.find(v => v.normalizedName === p.normalizedNameExt)?.image, ...(p.images ?? []), p.image], nabidky.map(o => o.foto), varianty.some(v => barva(v.displayName)) ? 4 : 8), nazev: nazev.slice(0, 200), kategorie: String(p.category?.displayName ?? ''), obrazek: obrazek(p.image ?? p.images?.[0]),
     varianta: varianty.length ? p.normalizedNameExt || null : null, obchodu: new Set(nabidky.map(o => o.obchodId ?? o.obchod)).size, nabidky,
     od: (nabidky.find(o => !o.pouzite) ?? nabidky[0])?.cena ?? null, // použité kusy cenu na kartě nesnižují
     varianty: varianty.map(v => ({ kod: v.normalizedName, nazev: String(v.displayName).slice(0, 120), od: haler(v.minPrice), obchodu: v.shopCount, slug: jinySlug(v.url, slug), obrazek: obrazek(v.image) })),
-    hodnoceni: p.votes > 0 && p.rating > 0 ? p.rating : null, hlasu: p.votes ?? 0, popis: poVetu(String(p.description ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), 900), parametry: parametry(p),
+    hodnoceni: p.votes > 0 && p.rating > 0 ? p.rating : null, hlasu: p.votes ?? 0, popis: poVetu(odent(String(p.description ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim(), 900), parametry: parametry(p),
     cas: Date.now(),
   };
 }
@@ -221,7 +222,7 @@ export function zTrendu(odpoved) {
   return { body, poMesicich };
 }
 const zPodobnych = (r, slug) => (r?.products ?? []).filter(p => /^[a-z0-9-]+$/.test(p.normalizedName ?? '') && p.normalizedName !== slug)
-  .map(p => ({ slug: p.normalizedName, nazev: String(p.displayName).slice(0, 200), obrazek: obrazek(p.images?.[0]?.imageUrl), od: haler(p.minPrice), obchodu: p.shopCount ?? 0 }))
+  .map(p => ({ slug: p.normalizedName, nazev: odent(String(p.displayName)).slice(0, 200), obrazek: obrazek(p.images?.[0]?.imageUrl), od: haler(p.minPrice), obchodu: p.shopCount ?? 0 }))
   .filter((p, i, l) => l.findIndex(x => x.slug === p.slug) === i);
 
 // Zboží.cz má ke každé barvě vlastní fotky, jen na konci bývají společné snímky v jiných barvách; u barevných variant proto bereme první čtyři.
