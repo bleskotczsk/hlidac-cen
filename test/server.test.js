@@ -208,6 +208,27 @@ test('odkaz přímo na výrobek v obchodě', async () => {
   const r = await A('GET', 'koupit?slug=bosch-wan-28&n=neexistuje');
   assert.equal(r.s, 302);
 });
+test('karta drží cenu výchozí varianty a přesně načtené údaje', async () => {
+  const z = slug => db.prepare('SELECT od,obchodu,kat FROM vyrobky WHERE slug=?').get(slug);
+  const { vyrobek, navic } = await import('../server/katalog.js'), puvodni = nej;
+  nej = 5000; await vyrobek('zkouska-karty');
+  assert.equal(z('zkouska-karty').od, 5000);
+  nej = 4200; assert.equal((await vyrobek('zkouska-karty', 'velka')).od, 4200);
+  assert.equal(z('zkouska-karty').od, 5000, 'cena varianty nesmí přepsat kartu');
+  nej = 5000; await vyrobek('lg-abc', null, 0); db.prepare('UPDATE vyrobky SET kat=? WHERE slug=?').run('Sušičky', 'lg-abc');
+  await navic('zkouska-karty');
+  assert.equal(z('lg-abc').od, 5000, 'seznam podobných nesmí přepsat přečtenou cenu'); assert.equal(z('lg-abc').kat, 'Sušičky');
+  nej = puvodni;
+});
+test('soubory webu: komprese, nezměněné znovu neposíláme', async () => {
+  const r = await fetch(Z + '/app.js', { headers: { 'accept-encoding': 'br' } });
+  assert.equal(r.headers.get('content-encoding'), 'br'); assert.ok(Number(r.headers.get('content-length')) < fs.statSync('public/app.js').size / 2);
+  assert.equal(await r.text(), fs.readFileSync('public/app.js', 'utf8'));
+  assert.equal((await fetch(Z + '/app.js', { headers: { 'accept-encoding': 'br', 'if-none-match': r.headers.get('etag') } })).status, 304);
+  assert.equal((await fetch(Z + '/neni%00.js')).status, 404);
+  const k = await fetch(Z + '/api/koupit?slug=bosch-wan-28', { redirect: 'manual' });
+  assert.deepEqual([k.status, k.headers.get('location')], [302, '/'], 'bez přihlášení vede Koupit na přihlášení');
+});
 test('únik ze složky, zrušení účtu a úklid', async () => {
   assert.equal((await fetch(Z + '/..%2f..%2fpackage.json')).status, 404);
   assert.equal((await A('DELETE', 'ja', { heslo: 'x' })).s, 403);

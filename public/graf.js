@@ -4,13 +4,13 @@ const el = (rodic, tag, at, txt) => { const e = document.createElementNS(NS, tag
 const den = t => new Date(t).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' });
 
 /** Schodový graf: cena platí až do další změny. „extremy“ označí nejnižší a nejvyšší cenu, prvních „poMesicich“ bodů jsou celé měsíce. */
-export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil = null, extremy = false, poMesicich = 0 }) {
+export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil = null, extremy = false, poMesicich = 0, doKdy = 0 }) {
   const kresli = () => {
     const W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
     box.replaceChildren();
     const svg = el(box, 'svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Vývoj ceny, nyní ${kc(h.at(-1)[1], mena)}` });
-    const now = Date.now(), od = Math.max(h[0][0], now - dni * DEN), rozsah = Math.max(now - od, DEN / 24);
+    const now = doKdy || Date.now(), od = Math.max(h[0][0], now - dni * DEN), rozsah = Math.max(now - od, DEN / 24);
     let body = h.filter(p => p[0] > od);
     const pred = h.filter(p => p[0] <= od).at(-1);
     if (pred) body = [[od, pred[1]], ...body];
@@ -27,7 +27,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
         el(svg, 'line', { x1: m.l, x2: W - m.r, y1: y(c), y2: y(c), class: 'g-mriz' });
       }
       const n = Math.max(2, Math.min(5, Math.floor(W / 130)));
-      for (let i = 0; i < n; i++) el(svg, 'text', { x: m.l + (W - m.l - m.r) * i / (n - 1), y: H - 6, 'text-anchor': i ? i === n - 1 ? 'end' : 'middle' : 'start', class: 'g-popis' }, i === n - 1 ? 'dnes' : dni > 200 ? new Date(od + rozsah * i / (n - 1)).toLocaleDateString('cs-CZ', { month: 'short', year: 'numeric' }) : den(od + rozsah * i / (n - 1)));
+      for (let i = 0; i < n; i++) el(svg, 'text', { x: m.l + (W - m.l - m.r) * i / (n - 1), y: H - 6, 'text-anchor': i ? i === n - 1 ? 'end' : 'middle' : 'start', class: 'g-popis' }, i === n - 1 ? Date.now() - now < DEN ? 'dnes' : den(now) : dni > 200 ? new Date(od + rozsah * i / (n - 1)).toLocaleDateString('cs-CZ', { month: 'short', year: 'numeric' }) : den(od + rozsah * i / (n - 1)));
       // Legenda je nad grafem, aby popisky nikdy neležely na čáře ceny
       let radek = 14;
       const vodorovna = (c, t, tr) => {

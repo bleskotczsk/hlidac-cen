@@ -140,14 +140,14 @@ function serad(dotaz) {
 /** Úvodní stránka: ceny výrobků na regálu, oddělení s fotkou a zboží, které prodává nejvíc obchodů. */
 export function vitrina() {
   const podle = new Map();
-  for (const z of q("SELECT * FROM vyrobky WHERE obchodu>0 AND obrazek IS NOT NULL AND kat IS NOT NULL ORDER BY obchodu DESC").iterate()) {
+  for (const z of q("SELECT * FROM vyrobky WHERE obchodu>0 AND obrazek IS NOT NULL AND kat IS NOT NULL ORDER BY obchodu * min(1, coalesce(od, 1000) / 1000.0) DESC, slug").iterate()) {
     const o = oddeleniPro(z.kat); if (!o) continue;
     const s = podle.get(o.id) ?? podle.set(o.id, { id: o.id, pocet: 0, vzor: [] }).get(o.id);
     s.pocet++;
     // Z každé kategorie nejvýš jeden, ať není celý výběr z telefonů
     if (s.vzor.length < 2 && !s.vzor.some(x => x.kat === z.kat)) s.vzor.push(z);
   }
-  const zname = q('SELECT * FROM vyrobky WHERE slug=?'), l = [...podle.values()];
+  const zname = q('SELECT * FROM vyrobky WHERE slug=?'), l = ODDELENI.map(o => podle.get(o.id)).filter(Boolean);
   return {
     regal: REGAL.map(r => { const z = zname.get(r.slug); return { ...r, od: z?.od ?? null, obchodu: z?.obchodu ?? null, presne: !r.varianta }; }),
     oddeleni: ODDELENI.flatMap(o => { const s = podle.get(o.id); return s ? [{ id: o.id, pocet: s.pocet }] : []; }),
@@ -254,7 +254,8 @@ function nacti(k, slug, varianta) {
   if (nacitaSe.has(k)) return nacitaSe.get(k);
   const p = (async () => {
     const r = rozeber(await stahniJson(adresaApi(slug, varianta)), slug);
-    ulozVyrobek(r, r.kategorie, r.cas, r.cas);
+    // Karta výrobku ukazuje výchozí variantu, cena jiné varianty ji proto nesmí přepsat
+    if (!varianta || !q('SELECT 1 FROM vyrobky WHERE slug=? AND precteno IS NOT NULL').get(slug)) ulozVyrobek(r, r.kategorie, r.cas, varianta ? null : r.cas);
     return r;
   })();
   const z = { p, ceka: true, cas: 0 }, stary = mezipamet.get(k);
@@ -280,7 +281,8 @@ export async function navic(slug, varianta = null) {
   ]).then(([historie, podobne]) => {
     const vyvoj = historie && r.od ? shrnuti(historie, r.od) : null;
     transakce(() => {
-      for (const x of podobne) ulozVyrobek(x, r.kategorie, r.cas, null);
+      // Co jsme nedávno přečetli přímo, víme přesněji: seznam podobných počítá i použité kusy a kategorii neuvádí
+      for (const x of podobne) { const z = q('SELECT kat,cas,precteno FROM vyrobky WHERE slug=?').get(x.slug); if (!(z?.precteno && z.cas > r.cas - TYDEN)) ulozVyrobek(x, z?.kat ?? r.kategorie, r.cas, null); }
       if (vyvoj) q('UPDATE vyrobky SET pokles=?, minrok=? WHERE slug=?').run(vyvoj.pokles, vyvoj.minimum ? 1 : 0, slug);
     });
     if (!historie && !podobne.length) doplnky.delete(k); // výpadek neukládáme

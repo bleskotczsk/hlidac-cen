@@ -11,6 +11,7 @@ const NEJDE = 'Výrobky ukázky se nepodařilo načíst. Zkuste to znovu.';
 // ---------- data
 // Snímek skutečných nabídek ze Zboží.cz k jednomu dni; živé ceny umí jen nasazená aplikace.
 const soubory = {};
+let ulozene = {}; // číslo balíčku fotek → id v úložišti stránky; zbytek leží vedle stránky
 const soubor = f => soubory[f] ??= fetch(f + '.json').then(r => r.ok ? r.json() : Promise.reject()).catch(() => { delete soubory[f]; throw new Error(NEJDE); });
 
 /** Soubor po řádcích, na každém ["klíč", hodnota]. Čteme ho průběžně, takže záznam z jeho začátku je k mání dřív, než dorazí celý. */
@@ -28,7 +29,7 @@ function proud(f) {
   };
   (async () => {
     try {
-      const r = await fetch(f + '.json', { signal: stop.signal });
+      const id = f.startsWith('fotky-') && ulozene[f.slice(6)], r = await fetch(id ? '/_blob/' + id : f + '.json', { signal: stop.signal });
       if (!r.ok) throw new Error(NEJDE);
       if (!r.body?.getReader) (await r.text()).split('\n').forEach(radek);
       else {
@@ -63,6 +64,7 @@ export const obrazek = k => {
 // Seznam výrobků je v souboru zkráceně, tady se z něj stanou objekty a připraví se text pro hledání
 let seznam;
 const vyrobky = () => seznam ??= soubor('snimek').then(d => {
+  ulozene = d.ulozene ?? {};
   const kod = n => bezDia(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const l = d.vyrobky.map(([slug, nazev, kat, od, obchodu, varianta, g, k, pokles, minrok, v]) => ({
     slug, nazev, kategorie: d.kategorie[kat], od, obchodu, varianta: varianta || null, g, k, pokles: pokles || null, minrok: !!minrok,
@@ -145,7 +147,7 @@ async function stav(znovu) {
   if (s && !znovu) return s;
   const { hlidky: h } = await soubor('vitrina'), posun = Date.now() - h.cas, d = n => { const x = new Date(Date.now() + n * 864e5); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
   // Letenka je smyšlená, ať je odlet vždycky v budoucnu; ceny zboží jsou skutečné a s časem se neposouvají
-  s = { dalsi: 20, upozorneni: h.upozorneni.map(u => ({ ...u, precteno: 0 })), hlidky: h.hlidky.map(w => ({ ...zaklad, ...w, historie: w.let ? w.historie.map(([t, c]) => [t + posun, c]) : w.historie, let: w.let ? { ...w.let, tam: d(w.let.tam), zpet: d(w.let.zpet) } : null, zkontrolovano: h.cas })) };
+  s = { dalsi: 20, upozorneni: h.upozorneni.map(u => ({ ...u, precteno: 0 })), hlidky: h.hlidky.map(w => ({ ...zaklad, ...w, historie: w.let ? w.historie.map(([t, c]) => [t + posun, c]) : w.historie, let: w.let ? { ...w.let, tam: d(w.let.tam), zpet: d(w.let.zpet) } : null, zkontrolovano: w.let ? Date.now() : h.cas })) };
   // Co si člověk přidal sám ve starší ukázce, zůstane
   try { for (const w of JSON.parse(localStorage.getItem('hlidac-cen-ukazka-1'))?.hlidky ?? []) if (w.id >= 20) { s.hlidky.unshift({ ...w, id: s.dalsi++, obrazek: /^data:/.test(w.obrazek ?? '') ? w.obrazek : null }); } localStorage.removeItem('hlidac-cen-ukazka-1'); } catch { /* bez úložiště */ }
   uloz(); return s;

@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba } from './stahni.js';
@@ -13,7 +14,7 @@ import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
 import { klicPush, mailZapnuty, push, VEREJNA_URL } from './oznam.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
-const scrypt = promisify(crypto.scrypt);
+const scrypt = promisify(crypto.scrypt), gzip = promisify(zlib.gzip), brotli = promisify(zlib.brotliCompress);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const ROK = 180 * 864e5, MAX_HLIDEK = 200;
 
@@ -133,7 +134,8 @@ const api = {
   },
   'POST vyrobek': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
-    omez('vyrobek:' + u.id, 600, 36e5);
+    // Ceny karet v oddělení mají vlastní limit, jinak by procházení zablokovalo otevírání výrobků
+    if (b.karta) omez('karta:' + u.id, 2000, 36e5); else omez('vyrobek:' + u.id, 600, 36e5);
     const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined);
     // Odkazy do obchodů připravíme předem, aby po kliknutí byly hned
     if (b.odkazy) for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message));
@@ -268,13 +270,25 @@ async function telo(req) {
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
-function soubor(res, cesta) {
-  const f = path.join(PUBLIC, cesta === '/' ? 'index.html' : cesta);
-  if (!f.startsWith(PUBLIC + path.sep)) { res.writeHead(404).end(); return; }
-  fs.readFile(f, (e, d) => {
-    if (e) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Nenalezeno'); return; }
-    res.writeHead(200, { 'content-type': MIME[path.extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(d);
-  });
+// Texty posíláme zabalené a jen když se změnily; obrázky si prohlížeč den pamatuje
+const zabalene = new Map();
+async function soubor(req, res, cesta) {
+  const f = path.join(PUBLIC, cesta === '/' ? 'index.html' : cesta), typ = path.extname(f);
+  try {
+    if (!f.startsWith(PUBLIC + path.sep) || f.includes('\0')) throw 0;
+    const { mtimeMs, size } = await fs.promises.stat(f), znacka = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}"`;
+    const h = { 'content-type': MIME[typ] ?? 'application/octet-stream', 'cache-control': /^\.(webp|png)$/.test(typ) ? 'public, max-age=86400' : 'no-cache', etag: znacka, vary: 'accept-encoding' };
+    if (req.headers['if-none-match'] === znacka) { res.writeHead(304, h).end(); return; }
+    let d = await fs.promises.readFile(f);
+    const druh = /^\.(html|js|css|svg|webmanifest)$/.test(typ) && /\b(br|gzip)\b/.exec(req.headers['accept-encoding'] ?? '') && (/\bbr\b/.test(req.headers['accept-encoding']) ? 'br' : 'gzip');
+    if (druh) {
+      const k = `${druh} ${f}`, z = zabalene.get(k);
+      if (z?.znacka === znacka) d = z.d;
+      else { d = await (druh === 'br' ? brotli(d) : gzip(d)); zabalene.set(k, { znacka, d }); }
+      h['content-encoding'] = druh;
+    }
+    res.writeHead(200, { ...h, 'content-length': d.length }).end(d);
+  } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Nenalezeno'); }
 }
 
 export const server = http.createServer(async (req, res) => {
@@ -283,7 +297,7 @@ export const server = http.createServer(async (req, res) => {
   res.setHeader('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.sdn.cz; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try {
     const cela = new URL(req.url, 'http://x'), cesta = decodeURIComponent(cela.pathname);
-    if (!cesta.startsWith('/api/')) { soubor(res, cesta); return; }
+    if (!cesta.startsWith('/api/')) { await soubor(req, res, cesta); return; }
     const casti = cesta.slice(5).split('/');
     const id = /^\d+$/.test(casti[1] ?? '') ? casti[1] : null;
     if (id) casti[1] = ':id';
@@ -294,6 +308,7 @@ export const server = http.createServer(async (req, res) => {
       const t = /(?:^|;\s*)hc=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
       ctx.token = t && sha(t);
       ctx.u = t && q('SELECT u.* FROM relace r JOIN uzivatele u ON u.id=r.uzivatel WHERE r.token=? AND r.plati>?').get(ctx.token, Date.now());
+      if (!ctx.u && k === 'GET koupit') { res.writeHead(302, { location: '/', 'cache-control': 'no-store' }).end(); return; }
       if (!ctx.u) throw new Chyba('Přihlaste se.', 401);
       f = Object.hasOwn(api, k) && api[k];
     }
