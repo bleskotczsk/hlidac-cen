@@ -198,6 +198,8 @@ test('odkaz přímo na výrobek v obchodě', async () => {
   assert.equal(sablonaHledani('{"target":"https://zly.cz/s?q={x}"}', 'https://a.cz'), null);
   assert.equal(sablonaHledani('<script src="https://cdn.myshoptet.com/a.js">', 'https://a.cz'), 'https://a.cz/vyhledavani/?string=%DOTAZ%');
   assert.equal(sablonaHledani('<form action="/Search.aspx"><input type="text" name="exps"></form>', 'https://a.cz'), 'https://a.cz/Search.aspx?exps=%DOTAZ%');
+  assert.equal(sablonaHledani('<form method="post"><input name="q"></form><a href="/vyhledavani/?query=vitam%C3%ADn&amp;strana=2">vitamín</a>', 'https://a.cz/'), 'https://a.cz/vyhledavani/?query=%DOTAZ%');
+  assert.equal(sablonaHledani('<a href="https://zly.cz/search?q=x">x</a>', 'https://a.cz'), null);
   assert.equal(sablonaHledani('url: "index.php?route=product/live"', 'https://a.cz'), 'https://a.cz/index.php?route=product/search&search=%DOTAZ%');
   assert.equal(shoda(znaky('Niceboy Titan 4 Barva: Černá'), 'https://a.cz/niceboy-airsport-4-cerna-sluchatka/'), 0);
   assert.equal(shoda(znaky('Xiaomi Watch 6 šedé'), 'https://a.cz/bazar/xiaomi-watch-6-sede/'), 0);

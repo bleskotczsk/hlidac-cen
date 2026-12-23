@@ -61,6 +61,7 @@ async function uvod(domena) {
 
 /** Adresa hledání přímo v obchodě: nejdřív standardní SearchAction, pak vyhledávací formulář. */
 export function sablonaHledani(html, web) {
+  web = web.replace(/\/+$/, '');
   for (const m of html.matchAll(/"target"\s*:\s*(?:"([^"]+)"|\{[^{}]*?"urlTemplate"\s*:\s*"([^"]+)")/g)) {
     const s = odent((m[1] ?? m[2]).replace(/\\\//g, '/').replace(/\\u002F/gi, '/'));
     const t = s.replace(/\{[^{}]*\}/, '%DOTAZ%');
@@ -78,6 +79,14 @@ export function sablonaHledani(html, web) {
       u.searchParams.set(at(pole, 'name'), 'DOTAZZDE');
       if (stejnyWeb(u.href, web)) return u.href.replace('DOTAZZDE', '%DOTAZ%');
     } catch { /* zkusíme další formulář */ }
+  }
+  // Formulář jen pro skript, ale stránka sama odkazuje na nějaké hotové hledání
+  for (const m of html.matchAll(/\shref\s*=\s*["']([^"'\s]*(?:hled[aeá]|vyhled|search)[^"'\s?]*\?[^"'\s]+)["']/gi)) {
+    try {
+      const u = new URL(odent(m[1]), web), p = [...u.searchParams.keys()].find(k => /^(q|query|keywords?|string|search|s|text|phrase|fraze|dotaz|term|hledat)$/i.test(k));
+      if (!p || !stejnyWeb(u.href, web)) continue;
+      return `${u.origin}${u.pathname}?${encodeURIComponent(p)}=%DOTAZ%`;
+    } catch { /* zkusíme další odkaz */ }
   }
   // OpenCart hledá skriptem, formulář nemá, adresa je ale vždy stejná
   if (/index\.php\?route=|catalog\/view\/(javascript|theme)/.test(html)) return web + '/index.php?route=product/search&search=%DOTAZ%';
