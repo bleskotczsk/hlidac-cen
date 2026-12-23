@@ -1,0 +1,14 @@
+node_modules
+data
+dist
+.env
+*.zip
+
+# Data statické ukázky mají stovky megabajtů, aplikace se serverem je nepotřebuje
+public/snimek.json
+public/vitrina.json
+public/obchody.json
+public/karty-*.json
+public/zbozi-*.json
+public/fotky-*.json
+public/loga-*.json

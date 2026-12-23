@@ -1,1 +1,82 @@
-# hlidac-cen
+# HlídačCen
+
+Webová a mobilní aplikace (PWA), která sleduje ceny zboží, letenek a služeb a ozve se, až cena **skutečně** klesne.
+
+## Spuštění
+
+Potřebujete Node.js 22.13 nebo novější.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Aplikace běží na http://localhost:3000. Data jsou v `data/` (SQLite a klíče pro upozornění), tuto složku zálohujte.
+
+V Dockeru:
+
+```bash
+docker build -t hlidac-cen . && docker run -d -p 3000:3000 -v hlidac-data:/data -e VEREJNA_URL=https://vase-domena.cz hlidac-cen
+```
+
+Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci ani upozornění. Na Androidu zvolte v Chromu „Nainstalovat aplikaci“, na iPhonu v Safari „Sdílet“ a „Přidat na plochu“.
+
+## Nastavení (proměnné prostředí)
+
+| Proměnná | Význam |
+|---|---|
+| `VEREJNA_URL` | Veřejná adresa, např. `https://hlidac.example.cz`. S HTTPS zapne i zabezpečené cookies. |
+| `TRAVELPAYOUTS_TOKEN` | Zapne automatické ceny letenek (Travelpayouts Data API). Bez něj se letenky zapisují ručně. |
+| `SMTP_URL`, `MAIL_OD` | Zapne upozornění e-mailem, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
+| `INTERVAL_HODIN` | Jak často kontrolovat ceny. Výchozí 6. |
+| `REGISTRACE=vypnuta` | Zakáže nové účty. |
+| `ZA_PROXY=1` | Nastavte jen za vlastní reverzní proxy, která doplňuje `X-Forwarded-For`. |
+| `PORT`, `DATA_DIR`, `KONTAKT`, `USER_AGENT` | Port, složka dat, kontakt pro push služby (`mailto:…`), označení robota. |
+
+## Jak se pozná skutečná sleva
+
+Pravidla jsou v `public/cena.js` a sdílí je server i prohlížeč.
+
+- Základem je **nejnižší cena za 30 dní před začátkem zlevňování**, stejný princip jako u evropské směrnice Omnibus.
+- Zdražit a vrátit se na původní cenu není sleva.
+- Postupné zlevňování se počítá jako jedna sleva a upozornění se neopakuje, dokud cena neklesne znovu o nastavené procento.
+- Pokud obchod uvádí původní cenu, aplikace porovná jeho slevu se skutečností.
+- Pád o víc než polovinu se nejdřív ověří druhým čtením, protože to bývá chyba stránky.
+- Cílová cena upozorní vždy, i když jde jen o návrat po zdražení. Text to řekne.
+
+## Odkud jsou ceny
+
+1. Strukturovaná data stránky: JSON-LD, meta značky, mikrodata.
+2. Když chybí, uživatel napíše cenu, kterou na stránce vidí, a aplikace si zapamatuje její místo.
+3. Ruční zápis pro obchody, které automatické čtení blokují.
+
+Když obchod uvádí 30denní minimum nebo cena platí jen se slevovým kódem, aplikace to ukáže. V prosinci 2026 bylo ověřeno na Datartu (funguje) a Alze (roboty blokuje, je nutný ruční zápis).
+
+Aplikace dodržuje `robots.txt`, na jednu doménu posílá nejvýš jeden dotaz za 4 sekundy a ochrany proti robotům neobchází. Weby, které cenu vykreslují až JavaScriptem, zatím přečíst neumí. Ceny letenek od Travelpayouts pocházejí z nedávných hledání, takže nemusí být přesně to, co uvidíte při nákupu. Před komerčním provozem ověřte podmínky jednotlivých obchodů a pravidla GDPR.
+
+## Vyhledávání zboží
+
+Názvy výrobků (přes 2 miliony) si server jednou týdně stáhne z veřejné mapy webu Zboží.cz do `data/katalog.db`. Zabere asi 250 MB, při obnově dočasně dvojnásobek, a první příprava trvá několik minut. Hledá se jen v tomto katalogu. Při psaní pole samo napovídá výrobky i kategorie. Po rozkliknutí výrobku se z veřejného rozhraní Zboží.cz (`/api/`, `robots.txt` ho povoluje) načtou nabídky všech obchodů včetně Alzy, Datartu nebo PLANEA, jejich hodnocení, loga, fotky, popis a parametry. Vývoj ceny a podobné zboží se dočítají zvlášť, aby se nabídky ukázaly hned. Ceny se drží 3 hodiny, starší (do 24 hodin) se zobrazí okamžitě a na pozadí se vymění za čerstvé. Když si Zboží.cz řekne o pomalejší tempo, aplikace zpomalí. Nabídky hluboko pod ostatními se vynechávají, bývá to příslušenství zařazené k výrobku omylem.
+
+Fotky se načítají z obrázkového serveru Zboží.cz (`sdn.cz`), u výrobku je jich obvykle 4 až 8. Každá barva má vlastní sadu: po přepnutí barvy se vymění celá galerie a barvu má i tlačítko s náhledem. Fotky se stahují v rozlišení až 1200 px a než dorazí, je vidět jejich malý náhled. Letenky a služby fotku nemají, místo ní mají dlaždici s kódy letišť nebo názvem. Práva k fotkám mají jejich vlastníci.
+
+Varianty (paměť, připojení, barva, velikost) rozpoznává `public/varianty.js` z názvů na Zboží.cz a nabízí je jako tlačítka s cenou. Změna paměti drží zvolenou barvu, adresa stránky si variantu pamatuje a hlídat jde přímo zvolenou variantu. Hledání rozumí i dotazu s pamětí, třeba „iphone 17 512gb“. Zboží.cz počítá do ceny variant i použité kusy, proto se cena „od“ zpřesní, jakmile variantu někdo otevře.
+
+Tlačítko „Koupit v obchodě“ vede přímo do obchodu (`server/obchody.js`). Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu a ověřuje podle názvu a ceny. Když ji nenajde, otevře hledání v obchodě, pak úvodní stránku obchodu a nakonec nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například PLANEO, TS Bohemia, Eldum), u nich přesná stránka zjistit nejde.
+
+Úvodní stránka má regál s vybranými výrobky a oddělení (`public/oddeleni.js`), která se skládají z kategorií Zboží.cz. V oddělení jde vybrat kategorii a seřadit výrobky podle ceny nebo počtu obchodů. Plní se výrobky, které server už zná, po prvním spuštění jsou proto prázdná. Výřezy fotek jsou v `public/regal` a `public/oddeleni` a práva k nim mají jejich vlastníci.
+
+Kategorie se server učí postupně, čte jeden výrobek za minutu. Obecné dotazy typu „pračka“ jsou proto čím dál lepší, značka a model fungují hned.
+
+Robots.txt tyto adresy povoluje, výsledky hledání a prokliky do obchodů ne, proto je aplikace nepoužívá a odkazuje na stránku výrobku. **Než službu otevřete veřejnosti, domluvte se se Zboží.cz (Seznam) na podmínkách užití dat.** Vyhledávání vypnete přes `KATALOG=0`.
+
+## Kdy bylo zboží nejlevnější a nejdražší
+
+Každý výrobek má graf nejnižší ceny za poslední rok s vyznačením, kdy byl nejlevnější, kdy nejdražší a jak si stojí dnes. Zdrojem je Zboží.cz: starší údaje jsou po měsících, poslední tři měsíce po dnech. Dny, kdy cenu zjevně kazilo příslušenství nebo použitý kus, se vynechávají. Štítky „−18 %“ a „nejlevněji za rok“ a sekce „Tohle opravdu zlevnilo“ vycházejí ze stejné historie.
+
+## Vývoj
+
+`npm test` spustí testy, `npm run ukazka` sestaví do `dist/` statickou ukázku bez serveru. Data ukázky (`public/snimek.json`, `vitrina.json`, `obchody.json`, `karty-*.json`, `zbozi-*.json`, `fotky-*.json`, `loga-*.json`) mají stovky megabajtů a ve zdrojovém kódu nejsou. Aplikace se serverem je nepotřebuje.

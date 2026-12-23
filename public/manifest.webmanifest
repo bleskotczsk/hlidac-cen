@@ -1,0 +1,11 @@
+{
+  "name": "HlídačCen", "short_name": "HlídačCen", "lang": "cs", "id": "/", "start_url": "/", "scope": "/",
+  "description": "Ozve se, až cena skutečně klesne.",
+  "display": "standalone", "background_color": "#ffd21f", "theme_color": "#ffd21f",
+  "icons": [
+    { "src": "ikona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "ikona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "ikona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": { "action": "/", "method": "GET", "params": { "title": "sdileno_nazev", "text": "sdileno_text", "url": "sdileno_url" } }
+}

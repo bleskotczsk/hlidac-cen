@@ -1,0 +1,19 @@
+{
+  "name": "hlidac-cen",
+  "version": "1.0.0",
+  "description": "Hlídač cen zboží, letenek a služeb, který upozorní na skutečné zlevnění",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "ukazka": "node scripts/ukazka.js"
+  },
+  "dependencies": {
+    "nodemailer": "^11.1.0",
+    "web-push": "^4.0.0"
+  }
+}

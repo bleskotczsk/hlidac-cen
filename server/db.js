@@ -1,0 +1,38 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const DATA = process.env.DATA_DIR || path.join(import.meta.dirname, '..', 'data');
+fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+export const db = new DatabaseSync(path.join(DATA, 'hlidac.db'));
+db.exec(`
+PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS uzivatele(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, heslo TEXT NOT NULL, mail INTEGER NOT NULL DEFAULT 1, vytvoren INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS relace(token TEXT PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, plati INTEGER NOT NULL);
+-- Položka je sdílená: stejný odkaz se stahuje jednou pro všechny. Ručně zapisované a kotvené jsou soukromé (klic obsahuje uživatele).
+CREATE TABLE IF NOT EXISTS polozky(id INTEGER PRIMARY KEY, klic TEXT UNIQUE NOT NULL, zdroj TEXT NOT NULL, url TEXT, let TEXT, kotva TEXT, obchod TEXT, obrazek TEXT,
+  nazev TEXT NOT NULL, mena TEXT NOT NULL DEFAULT 'CZK', puvodni REAL, sklad INTEGER, min30 REAL, kod INTEGER NOT NULL DEFAULT 0, podezrela REAL,
+  zkontrolovano INTEGER, dalsi INTEGER, chyba TEXT, chyb INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS i_dalsi ON polozky(dalsi);
+CREATE TABLE IF NOT EXISTS ceny(polozka INTEGER NOT NULL REFERENCES polozky ON DELETE CASCADE, cas INTEGER NOT NULL, cena REAL NOT NULL, PRIMARY KEY(polozka,cas)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS hlidky(id INTEGER PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, polozka INTEGER NOT NULL REFERENCES polozky,
+  typ TEXT NOT NULL, nazev TEXT, prah REAL NOT NULL DEFAULT 5, cil REAL, posledni_cena REAL, posledni_cas INTEGER NOT NULL DEFAULT 0, vytvoreno INTEGER NOT NULL, UNIQUE(uzivatel,polozka));
+CREATE TABLE IF NOT EXISTS upozorneni(id INTEGER PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, hlidka INTEGER REFERENCES hlidky ON DELETE SET NULL,
+  cas INTEGER NOT NULL, nadpis TEXT NOT NULL, text TEXT NOT NULL, precteno INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS vyrobky(slug TEXT PRIMARY KEY, nazev TEXT NOT NULL, obrazek TEXT, od REAL, obchodu INTEGER NOT NULL DEFAULT 0, hledani TEXT NOT NULL, kategorie TEXT NOT NULL DEFAULT '', cas INTEGER NOT NULL, precteno INTEGER) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS obchody(klic TEXT PRIMARY KEY, web TEXT, hledani TEXT, cas INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS odkazy(klic TEXT PRIMARY KEY, url TEXT NOT NULL, druh TEXT NOT NULL, cas INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS odbery(endpoint TEXT PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, data TEXT NOT NULL);
+`);
+// Doplnění sloupců do databází ze starší verze
+const sloupce = new Set(db.prepare('PRAGMA table_info(polozky)').all().map(s => s.name));
+for (const [s, typ] of [['min30', 'REAL'], ['kod', 'INTEGER NOT NULL DEFAULT 0'], ['obchod', 'TEXT'], ['obrazek', 'TEXT']]) if (!sloupce.has(s)) db.exec(`ALTER TABLE polozky ADD COLUMN ${s} ${typ}`);
+const slVyrobku = new Set(db.prepare('PRAGMA table_info(vyrobky)').all().map(s => s.name));
+for (const [s, typ] of [['kat', 'TEXT'], ['pokles', 'REAL'], ['minrok', 'INTEGER']]) if (!slVyrobku.has(s)) db.exec(`ALTER TABLE vyrobky ADD COLUMN ${s} ${typ}`);
+const st = new Map();
+export const q = sql => { let s = st.get(sql); if (!s) st.set(sql, s = db.prepare(sql)); return s; };
+export function transakce(f) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+export const historie = id => q('SELECT cas,cena FROM ceny WHERE polozka=? ORDER BY cas').all(id).map(r => [r.cas, r.cena]);

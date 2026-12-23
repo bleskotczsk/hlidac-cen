@@ -1,0 +1,156 @@
+// Slušné a bezpečné stahování: robots.txt, rozestupy na doménu, žádné adresy vnitřní sítě.
+import http from 'node:http';
+import https from 'node:https';
+import zlib from 'node:zlib';
+import dns from 'node:dns';
+import net from 'node:net';
+
+export const UA = process.env.USER_AGENT || 'HlidacCenBot/1.0';
+const MAX = 12e6;
+const ROZESTUP = Number(process.env.ROZESTUP_MS ?? 4000);
+const vnitrniPovoleny = () => process.env.POVOLIT_VNITRNI === '1';
+
+const zakazane = new net.BlockList();
+for (const [a, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]]) zakazane.addSubnet(a, p, 'ipv4');
+const verejna = new net.BlockList();
+verejna.addSubnet('2000::', 3, 'ipv6');
+for (const [a, p] of [['2001:db8::', 32], ['2002::', 16], ['2001::', 32], ['64:ff9b::', 96]]) zakazane.addSubnet(a, p, 'ipv6');
+export const jeVnitrni = ip => net.isIPv6(ip)
+  ? !verejna.check(ip, 'ipv6') || zakazane.check(ip, 'ipv6')
+  : zakazane.check(ip, 'ipv4');
+
+export class Chyba extends Error { constructor(msg, kod = 400) { super(msg); this.kod = kod; } }
+
+// Kontrola probíhá při samotném připojení, takže ji neobejde ani změna DNS mezi kontrolou a stažením
+export function lookup(host, opts, cb) {
+  dns.lookup(host, { ...opts, all: true }, (e, adresy) => {
+    if (e) return cb(e);
+    if (!vnitrniPovoleny() && adresy.some(a => jeVnitrni(a.address))) return cb(new Chyba('Tuhle adresu nelze sledovat.'));
+    opts.all ? cb(null, adresy) : cb(null, adresy[0].address, adresy[0].family);
+  });
+}
+
+export function overUrl(s) {
+  let u;
+  try { u = new URL(s); } catch { throw new Chyba('To nevypadá jako odkaz. Vložte celou adresu včetně https://.'); }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Chyba('Podporujeme jen běžné odkazy http a https.');
+  const ip = u.hostname.replace(/^\[|\]$/g, '');
+  if (!vnitrniPovoleny() && ((net.isIP(ip) && jeVnitrni(ip)) || (u.port && !['80', '443'].includes(u.port)))) throw new Chyba('Tuhle adresu nelze sledovat.');
+  u.hash = '';
+  for (const k of [...u.searchParams.keys()]) if (/^(utm_|gclid|fbclid|msclkid)/i.test(k)) u.searchParams.delete(k);
+  return u;
+}
+
+// Kdo žádá o text/html, toho Zboží.cz jako prohlížeč posílá na automatické přihlášení Seznamu
+const PRIJMU = { 'www.zbozi.cz': '*/*' };
+function jednou(u, telo) {
+  return new Promise((ok, ko) => {
+    const req = (u.protocol === 'https:' ? https : http).request(u, {
+      method: telo ? 'POST' : 'GET', lookup, signal: AbortSignal.timeout(20000),
+      headers: { 'user-agent': UA, accept: PRIJMU[u.hostname] ?? 'text/html,application/xhtml+xml,application/json;q=0.9', 'accept-language': 'cs-CZ,cs;q=0.9', 'accept-encoding': 'gzip, br', ...(telo && { 'content-type': 'application/json', 'content-length': Buffer.byteLength(telo) }) },
+    }, res => {
+      const enc = res.headers['content-encoding'];
+      const z = { gzip: zlib.createGunzip, br: zlib.createBrotliDecompress }[enc]?.();
+      const s = z ? res.pipe(z) : res;
+      const kusy = []; let n = 0;
+      res.on('error', ko);
+      s.on('data', d => { if ((n += d.length) > MAX) { req.destroy(); ko(new Chyba('Stránka je příliš velká.')); } else kusy.push(d); });
+      s.on('error', ko);
+      s.on('end', () => ok({ status: res.statusCode, headers: res.headers, telo: Buffer.concat(kusy) }));
+    });
+    req.on('error', ko);
+    req.end(telo);
+  });
+}
+
+function dekoduj({ headers, telo }) {
+  const cs = /charset=["']?([\w-]+)/i.exec(headers['content-type'] ?? '')?.[1]
+    ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(telo.subarray(0, 4096).toString('latin1'))?.[1] ?? 'utf-8';
+  try { return new TextDecoder(cs).decode(telo); } catch { return telo.toString('utf8'); }
+}
+
+const roboti = new Map();
+export function robotsZakazuje(txt, cesta, ua = UA) {
+  const jmeno = ua.split('/')[0].toLowerCase();
+  const skupiny = []; let g = null, pravidla = true;
+  for (const r of txt.split(/\r?\n/)) {
+    const m = r.replace(/#.*/, '').match(/^\s*([\w-]+)\s*:\s*(.*?)\s*$/);
+    if (!m) continue;
+    const k = m[1].toLowerCase();
+    if (k === 'user-agent') { if (pravidla) skupiny.push(g = { ua: [], p: [] }); g.ua.push(m[2].toLowerCase()); pravidla = false; }
+    else if ((k === 'allow' || k === 'disallow') && g) { pravidla = true; if (m[2]) g.p.push([k === 'allow', m[2]]); }
+  }
+  const moje = skupiny.filter(s => s.ua.some(u => u !== '*' && u && jmeno.includes(u)));
+  let nej = [true, ''];
+  for (const s of moje.length ? moje : skupiny.filter(s => s.ua.includes('*'))) for (const [povol, vzor] of s.p) {
+    const re = new RegExp('^' + vzor.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\\\$$/, '$'));
+    if (re.test(cesta) && (vzor.length > nej[1].length || (vzor.length === nej[1].length && povol))) nej = [povol, vzor];
+  }
+  return !nej[0];
+}
+async function robots(u) {
+  let z = roboti.get(u.origin);
+  if (!z || z.do < Date.now()) {
+    let txt = '';
+    try {
+      let cil = new URL('/robots.txt', u), r;
+      for (let i = 0; i < 4; i++) {
+        r = await jednou(cil);
+        if (r.status < 300 || r.status >= 400 || !r.headers.location) break;
+        cil = overUrl(new URL(r.headers.location, cil).href);
+      }
+      if (r.status === 200) txt = dekoduj(r);
+    } catch { /* nedostupný robots.txt nic nezakazuje */ }
+    if (roboti.size > 2000) roboti.clear();
+    roboti.set(u.origin, z = { txt, do: Date.now() + 864e5 });
+  }
+  return z.txt;
+}
+const smim = async u => !robotsZakazuje(await robots(u), u.pathname + u.search);
+export const robotsMapy = async web => [...(await robots(new URL(web))).matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map(m => m[1]).filter(s => /^https?:/.test(s));
+
+// Cizí weby čteme po jednom s rozestupem od konce minulého dotazu. Na Zboží.cz čeká uživatel, proto až 4 dotazy naráz a nejvýš 4 za sekundu.
+const HOST_ZBOZI = new URL(process.env.ZBOZI_URL || 'https://www.zbozi.cz').host;
+const naraz = host => host === HOST_ZBOZI ? 4 : 1;
+const rozestup = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI ? 250 : ROZESTUP;
+const fronty = new Map();
+function poRade(host, prace) {
+  if (fronty.size > 1000) for (const [h, f] of fronty) if (!f.bezi && !f.cekaji.length && f.dalsi < Date.now()) fronty.delete(h);
+  let f = fronty.get(host);
+  if (!f) fronty.set(host, f = { bezi: 0, dalsi: 0, cekaji: [], casovac: null });
+  return new Promise((ok, ko) => { f.cekaji.push({ prace, ok, ko }); pust(host, f); });
+}
+function pust(host, f) {
+  if (f.casovac || !f.cekaji.length || f.bezi >= naraz(host)) return;
+  const cekej = f.dalsi - Date.now();
+  if (cekej > 0) { f.casovac = setTimeout(() => { f.casovac = null; pust(host, f); }, cekej); return; }
+  const { prace, ok, ko } = f.cekaji.shift();
+  f.bezi++; f.dalsi = Date.now() + rozestup(host);
+  prace().then(ok, ko).finally(() => { f.bezi--; if (naraz(host) === 1) f.dalsi = Date.now() + rozestup(host); pust(host, f); });
+  pust(host, f);
+}
+
+export const stahni = async url => dekoduj(await odpoved(url));
+export const stahniStranku = async url => { const r = await odpoved(url); return { html: dekoduj(r), url: r.url }; };
+export const stahniJson = async (url, telo) => { const r = await odpoved(url, telo && JSON.stringify(telo)); try { return JSON.parse(r.telo.toString()); } catch { throw new Chyba('Zdroj teď vrací nečitelná data. Zkuste to za chvíli.', 502); } };
+export const stahniBajty = async url => (await odpoved(url)).telo;
+
+async function odpoved(url, telo) {
+  let u = overUrl(url);
+  for (let i = 0; i < 6; i++) {
+    const r = await poRade(u.host, async () => {
+      if (!await smim(u)) throw new Chyba('Obchod si automatické čtení této stránky nepřeje (robots.txt). Cenu můžete zapisovat ručně.');
+      try { return await jednou(u, telo); } catch (e) {
+        if (e instanceof Chyba) throw e;
+        throw new Chyba(e.name === 'TimeoutError' ? 'Stránka neodpověděla včas.' : 'K webu se nepodařilo připojit.', 502);
+      }
+    });
+    if (r.status >= 300 && r.status < 400 && r.headers.location) { u = overUrl(new URL(r.headers.location, u).href); continue; }
+    if (r.status === 404 || r.status === 410) throw new Chyba('Stránka už neexistuje.');
+    if ([401, 403, 429, 503].includes(r.status)) throw new Chyba('Obchod automatické čtení blokuje. Cenu můžete zapisovat ručně.');
+    if (r.status !== 200) throw new Chyba(`Web vrátil chybu ${r.status}.`);
+    return { ...r, url: u.href };
+  }
+  throw new Chyba('Příliš mnoho přesměrování.');
+}

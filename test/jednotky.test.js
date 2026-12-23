@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyza, maUpozornit, DEN } from '../public/cena.js';
+import { cislo, vytahni, najdiKotvu } from '../server/extract.js';
+import { jeVnitrni, robotsZakazuje, overUrl } from '../server/stahni.js';
+
+const N = 1e12, h = (...p) => p.map(([d, c]) => [N - d * DEN, c]);
+const druh = (...p) => analyza(h(...p), { now: N }).druh;
+
+test('skutečná sleva proti 30dennímu minimu', () => {
+  const a = analyza(h([60, 1000], [0, 800]), { now: N });
+  assert.equal(a.druh, 'skutecna'); assert.equal(a.pokles, 20);
+});
+test('zdražit a zlevnit zpět není sleva', () => {
+  assert.equal(druh([60, 1000], [15, 1400], [0, 1000]), 'navrat');
+  assert.equal(maUpozornit(h([60, 1000], [15, 1400], [0, 1000]), {}, N), null);
+});
+test('stará nízká cena mimo 30 dní nevadí', () => assert.equal(druh([90, 700], [50, 1000], [0, 850]), 'skutecna'));
+test('postupné zlevňování se sčítá a upozorní jednou', () => {
+  assert.equal(druh([60, 100], [6, 97], [3, 95], [0, 93]), 'skutecna');
+  const w = { prah: 5, posledniCena: 90, posledniCas: N - 2 * DEN };
+  assert.equal(maUpozornit(h([60, 100], [2, 90], [0, 89]), w, N), null);
+  assert.equal(maUpozornit(h([60, 100], [2, 90], [0, 80]), w, N), 'pokles');
+});
+test('ostatní verdikty', () => {
+  assert.equal(druh([2, 100]), 'sbirame'); assert.equal(druh([20, 100]), 'stabilni');
+  assert.equal(druh([60, 100], [0, 120]), 'zdrazeno'); assert.equal(druh([60, 100], [0, 98]), 'mala');
+  assert.equal(druh([90, 100], [40, 50]), 'stabilni');
+});
+test('cílová cena se hlásí při překročení, i když jde o návrat', () => {
+  const p = h([60, 1000], [15, 1400], [0, 1000]);
+  assert.equal(maUpozornit(p, { prah: 0, cil: 1100 }, N), 'cil');
+  assert.equal(maUpozornit(h([9, 1000], [0, 990]), { prah: 0, cil: 1100 }, N), null);
+});
+test('nafouknutá sleva', () => {
+  assert.equal(analyza(h([40, 700]), { now: N, puvodni: 1000 }).nafouknuta, true);
+  assert.equal(analyza(h([40, 1000], [0, 700]), { now: N, puvodni: 1000 }).nafouknuta, false);
+});
+test('česká čísla', () => {
+  for (const [s, n] of [['12 990 Kč', 12990], ['12.990,-', 12990], ['1\u00a0299,50 Kč', 1299.5], ['12.990', 12990], ['1,299.90', 1299.9], ['1.299,90', 1299.9], ['49,90', 49.9], ['1.234.567', 1234567], ['zdarma', null], ['0', null]]) assert.equal(cislo(s), n, s);
+});
+test('JSON-LD: @graph, varianty, měna, vyprodané', () => {
+  const ld = o => vytahni(`<title>x</title><script type="application/ld+json">${JSON.stringify(o)}</script>`);
+  assert.equal(ld({ '@graph': [{ '@type': 'WebPage' }, { '@type': 'Product', name: 'A', offers: { price: '1299.000', priceCurrency: 'CZK' } }] }).cena, 1299);
+  assert.equal(ld({ '@type': 'Product', offers: { '@type': 'AggregateOffer', lowPrice: 500, highPrice: 900, priceCurrency: 'EUR' } }).mena, 'EUR');
+  assert.equal(ld({ '@type': 'Product', offers: [{ price: 100, availability: 'https://schema.org/OutOfStock' }, { price: 200, availability: 'InStock' }] }).cena, 200);
+  assert.equal(ld({ '@type': 'ItemList', itemListElement: [{ '@type': 'Product', offers: { price: 5 } }] }), null);
+});
+test('meta a mikrodata', () => {
+  assert.equal(vytahni('<meta property="product:price:amount" content="2490.00">').cena, 2490);
+  assert.equal(vytahni('<span itemprop="price" content="349">349 Kč</span>').cena, 349);
+  assert.equal(vytahni('<b itemprop="price">1 349 Kč</b>').cena, 1349);
+  assert.equal(vytahni('<p>nic 100 Kč</p>'), null);
+});
+test('cena s kódem a 30denní minimum podle obchodu', () => {
+  const s = '<meta property="product:price:amount" content="19912"><p>Nejnižší cena za posledních 30 dní: 19 990 Kč</p><b>Cena s kódem</b> 19 912 Kč';
+  const r = vytahni(s); assert.equal(r.kod, true); assert.equal(r.min30, 19990);
+  assert.equal(vytahni(s.replace('content="19912"', 'content="24890"')).kod, false);
+});
+test('kotva najde cenu po změně částky', () => {
+  const s = c => `<p>Tarif Start 299 Kč</p><p>Tarif Neomezený <b>${c}</b>&nbsp;Kč měsíčně</p>`;
+  const k = najdiKotvu(s('749'), 749);
+  assert.equal(vytahni(s('699'), k).cena, 699);
+  assert.equal(vytahni('<p>Jiná stránka 10 Kč</p>', k), null);
+  assert.equal(najdiKotvu(s('749'), 5), null);
+});
+test('vnitřní adresy jsou zakázané', () => {
+  for (const a of ['127.0.0.1', '10.1.1.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1']) assert.equal(jeVnitrni(a), true, a);
+  assert.equal(jeVnitrni('77.75.79.222'), false); assert.equal(jeVnitrni('2a02:598::1'), false);
+  for (const u of ['http://127.0.0.1/', 'http://2130706433/', 'http://[::1]/', 'file:///etc/passwd', 'http://a.cz:22/']) assert.throws(() => overUrl(u), u);
+  assert.equal(overUrl('https://a.cz/x?utm_source=q&id=1#k').href, 'https://a.cz/x?id=1');
+});
+test('robots.txt', () => {
+  const r = 'User-agent: *\nDisallow: /kosik\nDisallow: /*?sort=\nAllow: /kosik/info\n\nUser-agent: Zly\nDisallow: /';
+  assert.equal(robotsZakazuje(r, '/kosik/1'), true); assert.equal(robotsZakazuje(r, '/kosik/info'), false);
+  assert.equal(robotsZakazuje(r, '/p?sort=a'), true); assert.equal(robotsZakazuje(r, '/p'), false);
+});
+test('rozpoznání použitého zboží', async () => {
+  process.env.DATA_DIR ??= (await import('node:fs')).mkdtempSync('/tmp/hcj-');
+  const { pouzite, rozeber } = await import('../server/katalog.js');
+  for (const n of ['iPhone 16 - Stav A', 'Použitý iPhone', 'iPhone repasovaný', 'Rozbaleno: TV']) assert.equal(pouzite(n), true, n);
+  for (const n of ['iPhone 17 Černý Nepoužitý', 'Pračka Bosch', 'Stavebnice ABC', 'AirPods - speciální nabídka']) assert.equal(pouzite(n), false, n);
+  assert.throws(() => rozeber('<html></html>', 'x'));
+});
+
+test('varianty: paměť, barva, velikost', async () => {
+  const { skupiny, pameti, podleDotazu, rozeberVariantu, nazevVarianty } = await import('../public/varianty.js');
+  const v = [['128 GB modrý', 14841], ['256 GB růžový', 14490], ['128 GB černý', 14900], ['512 GB černý', 15740], ['256 GB modrý', 20858]].map(([nazev, od]) => ({ kod: nazev.toLowerCase().replaceAll(' ', '-'), nazev, od }));
+  const [p, b] = skupiny(v, '128-gb-modrý');
+  assert.deepEqual([p.nazev, p.volby.map(x => x.text)], ['Paměť', ['128 GB', '256 GB', '512 GB']]);
+  assert.equal(p.volby[1].kod, '256-gb-modrý', 'změna paměti drží barvu');
+  assert.equal(p.volby[1].od, 14490); assert.equal(p.volby[2].kod, '512-gb-černý');
+  assert.deepEqual([b.nazev, b.volby.map(x => x.text)], ['Barva', ['modrý', 'černý']]);
+  assert.deepEqual(rozeberVariantu('12 GB/1 TB Titanium Gray'), { gb: 1024, pamet: '1 TB', ram: '12', zbytek: 'Titanium Gray' });
+  assert.deepEqual(rozeberVariantu('12/256 GB Navy').zbytek, 'Navy');
+  assert.deepEqual(skupiny([{ kod: 'a', nazev: '8/256 GB Black' }, { kod: 'b', nazev: '12/256 GB Black' }], 'a')[0].volby.map(x => x.text), ['8 GB + 256 GB', '12 GB + 256 GB']);
+  assert.deepEqual(skupiny([{ kod: '44', nazev: '44' }, { kod: '38-5', nazev: '38,5' }], '44').map(g => [g.nazev, g.volby.map(x => x.text)]), [['Velikost', ['38,5', '44']]]);
+  const ip = skupiny(['128 GB Wi-Fi modrý (MD4A4HC/A)', '128 GB Wi-Fi růžový', '256 GB Wi-Fi modrý', '128 GB Wi-Fi + Cellular modrý'].map((nazev, i) => ({ kod: 'k' + i, nazev })), 'k0');
+  assert.deepEqual(ip.map(g => [g.nazev, g.volby.map(x => x.text + ':' + x.kod)]), [['Paměť', ['128 GB:k0', '256 GB:k2']], ['Připojení', ['Wi-Fi:k0', 'Wi-Fi + Cellular:k3']], ['Barva', ['modrý:k0', 'růžový:k1']]]);
+  assert.equal(skupiny([{ kod: 'a', nazev: 'jedna' }], 'a').length, 0);
+  assert.deepEqual(pameti(v), ['128 GB', '256 GB', '512 GB']);
+  assert.equal(podleDotazu('iphone 15 256gb', v).kod, '256-gb-růžový'); assert.equal(podleDotazu('iphone 15 256 GB modrá', v).kod, '256-gb-modrý');
+  assert.equal(podleDotazu('iphone 15', v), null);
+  assert.equal(nazevVarianty('Apple iPhone 15 Plus, 128 GB zelený', '128 GB zelený'), 'Apple iPhone 15 Plus, 128 GB zelený');
+  assert.equal(nazevVarianty('Kingston NV3 SSD 500 GB NVMe (SNV3S/500G)', '1 TB'), 'Kingston NV3 SSD 1 TB NVMe');
+  assert.equal(nazevVarianty('Samsung 43" LED (UE43U8072HUXXH)', '55"'), 'Samsung 55" LED');
+  assert.equal(nazevVarianty('Apple iPhone 17', '512 GB černý'), 'Apple iPhone 17, 512 GB černý');
+});

@@ -1,0 +1,203 @@
+// Odkaz „Koupit v obchodě“ vede rovnou na stránku výrobku v obchodě. Zboží.cz ji neuvádí (má jen placené
+// prokliky, které robots.txt zakazuje), proto ji hledáme ve veřejné mapě webu obchodu a ověřujeme cenou.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
+import { DATA, q } from './db.js';
+import { stahni, stahniStranku, stahniBajty, robotsMapy, Chyba } from './stahni.js';
+import { vytahni, odent } from './extract.js';
+import { bezDia } from './katalog.js';
+
+const gunzip = promisify(zlib.gunzip), gzip = promisify(zlib.gzip);
+const MAPY = path.join(DATA, 'mapy'), DEN = 864e5, MAX_MAP = 12, MAX_OBCHODU = 200;
+fs.mkdirSync(MAPY, { recursive: true });
+
+const domena = h => h.toLowerCase().replace(/^www\./, '');
+// Velké obchody, které v názvu na Zboží.cz doménu nemají
+const ZNAME = { planeo: 'planeo.cz', datart: 'datart.cz', comfor: 'comfor.cz', sportisimo: 'sportisimo.cz', megapixel: 'megapixel.cz', fotolab: 'fotolab.cz', 'dr.max lékárna': 'drmax.cz', 'benu lékárna': 'benu.cz', 'fotoškoda': 'fotoskoda.cz', queens: 'queens.cz', 't-mobile': 't-mobile.cz', 'husky cz': 'huskycz.cz', naboso: 'naboso.cz' };
+// Tyhle obchody roboty nepouštějí, takže adresu jejich hledání zjistit neumíme; pro člověka funguje
+const HLEDANI = { 'alza.cz': 'https://www.alza.cz/search.htm?exps=%DOTAZ%', 'mironet.cz': 'https://www.mironet.cz/ProductList/showSearch?EXPS=%DOTAZ%', 'smarty.cz': 'https://www.smarty.cz/Vyhledavani?query=%DOTAZ%', 'allegro.cz': 'https://allegro.cz/vyhledavani?string=%DOTAZ%' };
+export function domenaZJmena(o) {
+  if (ZNAME[o.toLowerCase()]) return ZNAME[o.toLowerCase()];
+  const m = /(?:^|[\s(])((?:[\p{L}0-9-]+\.)+(?:cz|com|eu|sk|shop|store|online))(?=[\s/)]|$)/iu.exec(o)?.[1].toLowerCase().replace(/^www\./, '');
+  // Domény .cz diakritiku neumějí: „Lékárna.cz“ je lekarna.cz a „Svět Počítačů.cz“ je svetpocitacu.cz
+  return !m ? null : bezDia(m) === m ? m : bezDia(/^[\p{L}\d -]+\.\p{L}+$/u.test(o.trim()) ? o.replace(/\s+/g, '') : m);
+}
+const stejnyWeb = (url, web) => { try { const a = domena(new URL(url).hostname), b = domena(new URL(web).hostname); return a === b || a.endsWith('.' + b) || b.endsWith('.' + a); } catch { return false; } };
+
+// ---------- web obchodu a jeho vyhledávání
+const holy = t => bezDia(t).replace(/[^a-z0-9]+/g, '');
+/** Domény, které by obchod bez domény v názvu mohl mít: „ABS MOBIL“ → absmobil.cz, abs-mobil.cz */
+export function moznaDomena(jmeno) {
+  const sl = bezDia(jmeno.split(/[–—+/,(|]| - /)[0]).replace(/\b(s\.? ?r\.? ?o\.?|a\.s\.?|spol\.?|e-?shop|eshop)(?=\s|$)/g, ' ').match(/[a-z0-9]+/g) ?? [];
+  if (!sl.length) return [];
+  return [...new Set([sl.join(''), sl.join('-'), sl[0].length >= 5 ? sl[0] : null])].filter(x => x?.length >= 3).map(x => x + '.cz');
+}
+async function zjistiWeb(jmeno) {
+  const d = domenaZJmena(jmeno);
+  if (d) return uvod(d);
+  for (const k of moznaDomena(jmeno)) {
+    const u = await uvod(k).catch(() => null);
+    // Cizí web poznáme podle toho, že se v názvu stránky obchod nehlásí
+    const t = u && holy((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(u.html)?.[1] ?? '') + (/<meta[^>]*og:site_name[^>]*>/i.exec(u.html)?.[0] ?? ''));
+    if (t && t.includes(holy(k.slice(0, -3)))) return u;
+  }
+  return null;
+}
+async function uvod(domena) {
+  for (const web of ['https://www.' + domena, 'https://' + domena]) {
+    try {
+      let s = await stahniStranku(web + '/');
+      const dal = /<meta[^>]+http-equiv=["']?refresh[^>]+url=([^"'>\s]+)/i.exec(s.html)?.[1];
+      if (dal) { const cil = new URL(odent(dal), s.url).href; if (stejnyWeb(cil, web)) s = await stahniStranku(cil).catch(() => ({ html: '', url: cil })); }
+      return { web: new URL(s.url).origin, html: s.html };
+    } catch (e) { if (!(e instanceof Chyba)) throw e; }
+  }
+  // Obchod roboty nepouští, člověku se ale stránka otevře
+  const h = new URL('https://' + domena).hostname;
+  return { web: 'https://' + (h.split('.').length === 2 ? 'www.' : '') + h, html: '' };
+}
+
+/** Adresa hledání přímo v obchodě: nejdřív standardní SearchAction, pak vyhledávací formulář. */
+export function sablonaHledani(html, web) {
+  for (const m of html.matchAll(/"target"\s*:\s*(?:"([^"]+)"|\{[^{}]*?"urlTemplate"\s*:\s*"([^"]+)")/g)) {
+    const s = odent((m[1] ?? m[2]).replace(/\\\//g, '/').replace(/\\u002F/gi, '/'));
+    const t = s.replace(/\{[^{}]*\}/, '%DOTAZ%');
+    if (t.includes('%DOTAZ%') && stejnyWeb(t.replace('%DOTAZ%', 'x'), web)) return t.replace(/^http:/, 'https:');
+  }
+  const at = (tag, a) => { const m = new RegExp(`\\s${a}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag); return m ? odent(m[1] ?? m[2]) : null; };
+  for (const [, tag, telo] of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    if (/post/i.test(at(' ' + tag, 'method') ?? '')) continue;
+    const vst = [...telo.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]);
+    const pole = vst.find(i => at(i, 'type') === 'search' && at(i, 'name')) ?? vst.find(i => /^(q|query|string|search|s|hledej|hledat|hledani|text|phrase|fraze|dotaz|term|keyword|vyhledavani|search_query|fulltext|slovo|exps|[a-z]+\[(k|q|s|query|search|text)\])$/i.test(at(i, 'name') ?? ''));
+    if (!pole) continue;
+    try {
+      const u = new URL(at(' ' + tag, 'action') || '/', web);
+      for (const i of vst) if (at(i, 'type') === 'hidden' && at(i, 'name') && (at(i, 'value') ?? '').length < 60) u.searchParams.set(at(i, 'name'), at(i, 'value') ?? '');
+      u.searchParams.set(at(pole, 'name'), 'DOTAZZDE');
+      if (stejnyWeb(u.href, web)) return u.href.replace('DOTAZZDE', '%DOTAZ%');
+    } catch { /* zkusíme další formulář */ }
+  }
+  // OpenCart hledá skriptem, formulář nemá, adresa je ale vždy stejná
+  if (/index\.php\?route=|catalog\/view\/(javascript|theme)/.test(html)) return web + '/index.php?route=product/search&search=%DOTAZ%';
+  // Shoptet, nejrozšířenější e-shopové řešení u nás, má hledání vždy na stejné adrese
+  return /cdn\.myshoptet\.com/.test(html) ? web + '/vyhledavani/?string=%DOTAZ%' : null;
+}
+async function obchod(o) {
+  const klic = String(o.id ?? o.jmeno), z = q('SELECT * FROM obchody WHERE klic=?').get(klic);
+  if (z && z.cas > Date.now() - (z.hledani ? 60 : 2) * DEN) return z;
+  let web = null, hledani = null;
+  try {
+    const u = await zjistiWeb(o.jmeno);
+    if (u) { web = u.web; hledani = HLEDANI[domena(new URL(web).hostname)] ?? sablonaHledani(u.html, web); }
+  } catch (e) { if (!(e instanceof Chyba)) throw e; }
+  const n = { klic, web, hledani, cas: Date.now() };
+  q('INSERT OR REPLACE INTO obchody(klic,web,hledani,cas) VALUES(?,?,?,?)').run(klic, web, hledani, n.cas);
+  return n;
+}
+
+// ---------- mapa webu obchodu
+const mapyBezi = new Map();
+async function mapa(web) {
+  const f = path.join(MAPY, domena(new URL(web).hostname).replace(/[^a-z0-9.-]/g, '_') + '.gz');
+  try { const s = fs.statSync(f); if (s.mtimeMs > Date.now() - 7 * DEN) return (await gunzip(await fs.promises.readFile(f))).toString().split('\n'); } catch { /* stáhneme */ }
+  if (!mapyBezi.has(f)) mapyBezi.set(f, (async () => {
+    const zdroje = await robotsMapy(web), fronta = (zdroje.length ? zdroje : [web + '/sitemap.xml']).filter(u => stejnyWeb(u, web)), videno = new Set(), adresy = new Set();
+    let n = 0;
+    while (fronta.length && n < MAX_MAP && adresy.size < 5e5) {
+      const u = fronta.shift();
+      if (videno.has(u)) continue;
+      videno.add(u); n++;
+      let b; try { b = await stahniBajty(u); if (b[0] === 0x1f && b[1] === 0x8b) b = await gunzip(b, { maxOutputLength: 8e7 }); } catch { continue; }
+      const xml = b.toString(), loc = [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)].map(m => odent(m[1])).filter(x => stejnyWeb(x, web));
+      // Rozcestník map: přednost mají ty s výrobky
+      if (/<sitemapindex/i.test(xml.slice(0, 3000))) fronta.unshift(...loc.filter(x => /produ|product|zbozi|goods|item|detail/i.test(x)), ...loc.filter(x => !/produ|product|zbozi|goods|item|detail|image|blog|clan|categ|kateg|brand|znack/i.test(x)));
+      else for (const x of loc) adresy.add(x);
+    }
+    const s = [...adresy];
+    await fs.promises.writeFile(f, await gzip(s.join('\n')));
+    // Držíme jen naposledy stažené mapy, aby disk nerostl donekonečna
+    const vse = fs.readdirSync(MAPY).map(x => [path.join(MAPY, x), fs.statSync(path.join(MAPY, x)).mtimeMs]).sort((a, b) => b[1] - a[1]);
+    for (const [x] of vse.slice(MAX_OBCHODU)) fs.rmSync(x, { force: true });
+    return s;
+  })().finally(() => mapyBezi.delete(f)));
+  return mapyBezi.get(f);
+}
+
+// ---------- porovnání názvu nabídky s adresou
+const BARVY = { blue: 'modra', modry: 'modra', modre: 'modra', black: 'cerna', cerny: 'cerna', cerne: 'cerna', white: 'bila', bily: 'bila', bile: 'bila', starlight: 'bila', red: 'cervena', cerveny: 'cervena', cervene: 'cervena', green: 'zelena', zeleny: 'zelena', zelene: 'zelena', pink: 'ruzova', ruzovy: 'ruzova', ruzove: 'ruzova', yellow: 'zluta', zluty: 'zluta', silver: 'stribrna', stribrny: 'stribrna', stribrne: 'stribrna', gray: 'seda', grey: 'seda', sedy: 'seda', sede: 'seda', gold: 'zlata', zlaty: 'zlata', orange: 'oranzova', oranzovy: 'oranzova', purple: 'fialova', fialovy: 'fialova', lavender: 'levandulova', levandulovy: 'levandulova', hnedy: 'hneda', brown: 'hneda' };
+const JE_BARVA = new Set(Object.values(BARVY)), VERZE = new Set('pro max plus mini ultra air lite fe se slim edge neo duo oled disc digital'.split(' '));
+const SUM = new Set('a v s z na do pro_ html htm php cz eu detail p produkt product products zbozi novy nova nove barva zdarma doprava skladem distribuce apple nepouzity'.split(' '));
+export const znaky = t => new Set((bezDia(t).replace(/\+/g, ' plus ').replace(/(\d)(gb|tb|mm|cm|kg|ks|mah|w|l)\b/g, '$1 $2').match(/[a-z0-9]+/g) ?? []).map(w => BARVY[w] ?? w).filter(w => !SUM.has(w)));
+const vaha = w => /\d/.test(w) ? (w.length > 4 ? 5 : 3) : JE_BARVA.has(w) ? 2 : 1;
+export function shoda(A, url) {
+  let cesta; try { cesta = decodeURIComponent(new URL(url).pathname); } catch { return 0; }
+  const cast = cesta.split('/').filter(Boolean).sort((a, b) => b.length - a.length)[0] ?? '';
+  const B = znaky(cast);
+  if (B.size < 2 || /\/(navod|manual|blog|clan(ek|ky)|magazin|recenze|poradna|servis)[a-z-]*\//i.test(cesta)) return 0;
+  // „Pro“ v češtině znamená i „určeno pro“, na konci verze modelu ale rozhoduje
+  for (const w of VERZE) if (A.has(w) !== B.has(w)) return 0;
+  const bA = [...A].filter(w => JE_BARVA.has(w)), bB = [...B].filter(w => JE_BARVA.has(w));
+  if (bA.length && bB.length && !bA.some(w => bB.includes(w))) return 0;
+  // Většina slov modelové řady musí sedět („Niceboy Titan 4“ není „Niceboy Airsport 4“) a nový kus nevede do bazaru
+  const slova = [...A].filter(w => !/\d/.test(w) && !JE_BARVA.has(w)).slice(0, 5);
+  if (slova.filter(w => B.has(w)).length < slova.length * 0.6) return 0;
+  const POUZITE = /bazar|zanovni|pouzit|repas|rozbalen|refurb/;
+  if (POUZITE.test(bezDia(cesta)) && !POUZITE.test([...A].join(' '))) return 0;
+  let spolu = 0, a = 0, b = 0;
+  for (const w of A) { a += vaha(w); if (B.has(w)) spolu += vaha(w); else if (/^\d{1,4}$/.test(w)) return 0; }
+  for (const w of B) if (A.has(w) || !/^\d{5,}$/.test(w)) b += vaha(w);
+  return a && b ? 2 * spolu / (a + b) : 0;
+}
+export const cistyNazev = s => s.replace(/\s*\+\s*(zdarma|dárek).*$/i, '').replace(/\s+/g, ' ').trim();
+
+// Do hledání v obchodě jen podstatná část názvu: dlouhé dotazy obchody často nenajdou
+export const dotaz = s => cistyNazev(s).replace(/\([^)]*\)|(EU|CZ|svět)\s+distribuce/gi, ' ').split(/\s[-–/|]\s|, /)[0].split(/\s+/).filter(Boolean).slice(0, 8).join(' ') || cistyNazev(s);
+
+export async function najdiVyrobek(web, nabidka) {
+  const A = znaky(cistyNazev(nabidka.nazev));
+  if (A.size < 2) return null;
+  const kand = [];
+  let n = 0;
+  for (const u of await mapa(web)) {
+    const s = shoda(A, u);
+    if (s >= 0.6) kand.push([s, u]);
+    if (++n % 4000 === 0) await new Promise(ok => setImmediate(ok)); // velké mapy nesmějí zdržet ostatní požadavky
+  }
+  kand.sort((x, y) => y[0] - x[0] || x[1].length - y[1].length);
+  let bezCeny = null;
+  for (const [s, u] of kand.slice(0, 3)) {
+    let r; try { r = vytahni(await stahni(u)); } catch { continue; }
+    if (r && Math.abs(r.cena - nabidka.cena) <= nabidka.cena * 0.1) return u;
+    if (!r && s >= 0.85) bezCeny ??= u;
+  }
+  return bezCeny;
+}
+
+/** Kam poslat kupujícího: stránka výrobku → hledání v obchodě → úvodní stránka obchodu. */
+const bezi = new Map();
+export function odkaz(nabidka) {
+  const klic = `${nabidka.obchodId ?? nabidka.obchod}|${nabidka.nazev}`.slice(0, 400), z = q('SELECT url,druh FROM odkazy WHERE klic=? AND cas > ? - CASE druh WHEN \'vyrobek\' THEN 7 ELSE 1 END * 86400000').get(klic, Date.now());
+  if (z) return Promise.resolve(z);
+  if (!bezi.has(klic)) bezi.set(klic, (async () => {
+    const o = await obchod({ id: nabidka.obchodId, jmeno: nabidka.obchod });
+    if (!o.web) return null;
+    const u = await najdiVyrobek(o.web, nabidka).catch(e => { if (!(e instanceof Chyba)) console.error('Hledání v obchodě:', e.message); return null; });
+    const r = u ? { url: u, druh: 'vyrobek' } : nahradni(o, nabidka);
+    q('INSERT OR REPLACE INTO odkazy(klic,url,druh,cas) VALUES(?,?,?,?)').run(klic, r.url, r.druh, Date.now());
+    return r;
+  })().finally(() => bezi.delete(klic)));
+  return bezi.get(klic);
+}
+const nahradni = (o, n) => o.hledani ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: o.web + '/', druh: 'obchod' };
+
+/** Pro klik: když přesná stránka není hotová do 6 s, pošleme člověka aspoň do hledání v obchodě. */
+export async function odkazHned(nabidka) {
+  const r = await Promise.race([odkaz(nabidka).catch(() => null), new Promise(ok => setTimeout(ok, 6000).unref())]);
+  if (r) return r.url;
+  const o = q('SELECT * FROM obchody WHERE klic=?').get(String(nabidka.obchodId ?? nabidka.obchod));
+  if (o?.web) return nahradni(o, nabidka).url;
+  const d = domenaZJmena(nabidka.obchod);
+  return d ? new URL('https://' + d).href : null;
+}

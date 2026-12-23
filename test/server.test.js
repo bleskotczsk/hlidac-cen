@@ -1,0 +1,217 @@
+// Celý průchod proti místnímu zkušebnímu obchodu
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import os from 'node:os';
+import path from 'node:path';
+
+let cena = 1000, letCena = 3000, nej = 5000, vypadek = 0;
+const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
+  { id: 'd', price: 700000, displayName: 'Pračka', shop: { id: 1, displayName: 'Drahý', rating: 97, overallRatingCount: 5 }, availability: 'in_stock', delivery: { count: 1, minPrice: 0 } },
+  { id: 'l', get price() { return nej * 100; }, displayName: 'Pračka', shop: { id: 2, displayName: 'Levný' }, availability: 'in_stock', delivery: { count: 0 } },
+  { id: 'b', price: 300000, displayName: 'Pračka použitá', shop: { id: 3, displayName: 'Bazar' }, availability: 'in_stock' }] } } };
+const podobneApi = { products: [{ displayName: 'Pračka LG', normalizedName: 'lg-abc', minPrice: 100000, shopCount: 3, images: [{ imageUrl: 'javascript:1' }] }, { displayName: 'sama sebe', normalizedName: 'bosch-wan-28' }] };
+const den = d => Math.floor(Date.now() / 1000) - d * 86400;
+// 690 je pouzdro omylem přiřazené k výrobku, do vývoje ceny nepatří
+const trendApi = { pricePoints: [[300, 6000, 6500], [270, 6200, 6500], [40, 6500, 6600], [39, 690, 6600], [38, 6400, 6600], [1, 6400, 6600]].map(([d, a, b]) => ({ date: den(d), minPriceHa: a * 100, medianPriceHa: b * 100, maxPriceHa: 9e5 })) };
+const obchod = http.createServer((q, r) => {
+  if (q.headers.host?.startsWith('localhost')) { // zkušební obchod
+    const L = `http://localhost:${obchod.address().port}`;
+    if (q.url === '/robots.txt') return r.end(`User-agent: *\nDisallow: /hledat\nSitemap: ${L}/mapa.xml`);
+    if (q.url === '/mapa.xml') return r.end(`<sitemapindex><loc>${L}/blog.xml</loc><loc>${L}/produkty.xml</loc><loc>http://169.254.169.254/x</loc></sitemapindex>`);
+    if (q.url === '/produkty.xml') return r.end(['pracka-bosch-wan-28-cerna', 'pracka-bosch-wan-28-bila', 'pracka-bosch-wan-29-bila'].map(x => `<loc>${L}/${x}/</loc>`).join(''));
+    if (q.url.startsWith('/pracka')) return r.end('<meta property="product:price:amount" content="5000">');
+    return r.end('<form action="/hledat" method="get"><input type="hidden" name="k" value="1"><input type="search" name="string"></form>');
+  }
+  if (q.url.startsWith('/aviasales')) return r.end(JSON.stringify({ success: true, currency: 'czk', data: [{ price: letCena }] }));
+  if (q.url === '/robots.txt') return r.end('User-agent: *\nDisallow: /tajne');
+  if (q.url === '/sitemap/index.xml') return r.end(`<loc>${O}/sitemap/d0000.xml.gz</loc><loc>${O}/sitemap/w0000.xml.gz</loc>`);
+  if (q.url === '/sitemap/d0000.xml.gz') return r.end(zlib.gzipSync(['bosch-wan-28', 'bosch-wan-28', 'kryt-pro-bosch-wan-28', 'lego-75192'].map(x => `<loc>${O}/vyrobek/${x}/</loc>`).join('')));
+  if (q.url.startsWith('/api/v3/product/neni')) { r.statusCode = 404; return r.end(); }
+  if (q.url.startsWith('/api/v3/product/')) return r.end(vypadek ? '<html></html>' : JSON.stringify(vyrobekApi));
+  if (q.url.startsWith('/api/v3/pricetrend/product-v3/7')) { let t = ''; q.on('data', d => t += d); q.on('end', () => r.end(q.method === 'POST' && JSON.parse(t).monthsBack === 13 && !vypadek ? JSON.stringify(trendApi) : '{}')); return; }
+  if (q.url.startsWith('/api/v1/product/7/similar')) return r.end(vypadek ? 'x' : JSON.stringify(podobneApi));
+  if (q.url === '/blok') { r.statusCode = 403; return r.end(); }
+  r.setHeader('content-type', 'text/html; charset=utf-8');
+  if (q.url === '/tarif') return r.end(`<title>Tarif</title><p>Měsíčně ${cena} Kč</p>`);
+  if (q.url === '/presmeruj') { r.writeHead(302, { location: '/p' }); return r.end(); }
+  r.end(`<title>P</title><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Konvice', offers: { price: cena, priceCurrency: 'CZK' } })}</script>`);
+});
+await new Promise(r => obchod.listen(0, '127.0.0.1', r));
+const O = `http://127.0.0.1:${obchod.address().port}`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
+Object.assign(process.env, { DATA_DIR: DATA, PORT: '0', PLANOVAC: '0', POVOLIT_VNITRNI: '1', ROZESTUP_MS: '0', ZBOZI_URL: O, TRAVELPAYOUTS_TOKEN: 't', TRAVELPAYOUTS_URL: O });
+const { server } = await import('../server/index.js');
+const { db } = await import('../server/db.js');
+if (!server.listening) await new Promise(r => server.once('listening', r));
+const Z = `http://127.0.0.1:${server.address().port}`;
+const klient = () => { let c = ''; return async (m, p, b) => { const r = await fetch(`${Z}/api/${p}`, { method: m, headers: { cookie: c, 'content-type': 'application/json' }, body: m === 'GET' ? undefined : JSON.stringify(b ?? {}), redirect: 'manual' }); c = r.headers.get('set-cookie')?.split(';')[0] ?? c; return { s: r.status, d: await r.json().catch(() => null) }; }; };
+const A = klient(), B = klient();
+const starsi = dni => db.exec(`UPDATE ceny SET cas=cas-${dni * 864e5}`);
+test.after(() => { server.close(); obchod.close(); server.closeAllConnections(); obchod.closeAllConnections(); });
+
+test('účty', async () => {
+  assert.equal((await A('GET', 'hlidky')).s, 401);
+  assert.equal((await A('POST', 'registrace', { email: 'a@b.cz', heslo: 'krátké' })).s, 400);
+  assert.equal((await A('POST', 'registrace', { email: 'a@b.cz', heslo: 'dlouheheslo' })).s, 200);
+  assert.equal((await B('POST', 'registrace', { email: 'A@b.cz', heslo: 'dlouheheslo' })).s, 409);
+  assert.equal((await B('POST', 'prihlaseni', { email: 'a@b.cz', heslo: 'spatneheslo' })).s, 401);
+  assert.equal((await B('POST', 'registrace', { email: 'b@b.cz', heslo: 'dlouheheslo' })).s, 200);
+});
+let id;
+test('přidání, pokles a upozornění', async () => {
+  const r = await A('POST', 'hlidky', { url: O + '/p', typ: 'zbozi' });
+  assert.equal(r.s, 200, r.d.chyba); id = r.d.id; assert.equal(r.d.nazev, 'Konvice');
+  assert.equal((await A('POST', 'hlidky', { url: O + '/p' })).s, 409);
+  assert.equal((await B('POST', 'hlidky', { url: O + '/p', prah: 50 })).s, 200);
+  starsi(40); cena = 800;
+  const k = await A('POST', `hlidky/${id}/kontrola`); assert.equal(k.d.historie.at(-1)[1], 800, k.d.chyba);
+  const u = (await A('GET', 'upozorneni')).d; assert.equal(u.length, 1); assert.match(u[0].text, /20 %/);
+  assert.equal((await B('GET', 'upozorneni')).d.length, 0);
+});
+test('cizí hlídka je nedostupná', async () => {
+  for (const m of ['PATCH', 'DELETE']) assert.equal((await B(m, 'hlidky/' + id)).s, 404);
+});
+test('podezřelý pád se nejdřív ověří', async () => {
+  starsi(1); cena = 100;
+  let k = (await A('POST', `hlidky/${id}/kontrola`)).d; assert.equal(k.historie.at(-1)[1], 800); assert.equal(k.overujeme, 100);
+  k = (await A('POST', `hlidky/${id}/kontrola`)).d; assert.equal(k.historie.at(-1)[1], 100);
+  assert.equal((await A('GET', 'upozorneni')).d.length, 2);
+  assert.equal((await A('POST', `hlidky/${id}/kontrola`)).s, 429);
+});
+test('kotva, přesměrování, zákazy', async () => {
+  cena = 749;
+  assert.equal((await A('POST', 'nahled', { url: O + '/tarif' })).s, 422);
+  const r = await A('POST', 'hlidky', { url: O + '/tarif', cena: 749, typ: 'sluzba' }); assert.equal(r.s, 200, r.d.chyba);
+  starsi(40); cena = 599;
+  assert.equal((await A('POST', `hlidky/${r.d.id}/kontrola`)).d.historie.at(-1)[1], 599);
+  assert.equal((await A('POST', 'nahled', { url: O + '/presmeruj' })).d.cena, 599);
+  assert.match((await A('POST', 'nahled', { url: O + '/blok' })).d.chyba, /blokuje/);
+  assert.match((await A('POST', 'nahled', { url: O + '/tajne/x' })).d.chyba, /robots/);
+});
+test('letenky', async () => {
+  const l = { z: 'prg', do: 'BCN', tam: '2099-03-01', zpet: '2099-03-08' };
+  const r = await A('POST', 'hlidky', { typ: 'letenka', let: l, cil: 2500 }); assert.equal(r.s, 200, r.d.chyba);
+  starsi(3); letCena = 2400; await A('POST', `hlidky/${r.d.id}/kontrola`);
+  assert.match((await A('GET', 'upozorneni')).d[0].text, /váš cíl/);
+  assert.equal((await A('POST', 'hlidky', { typ: 'letenka', let: { ...l, zpet: '2099-02-01' } })).s, 400);
+});
+test('ruční zápis', async () => {
+  const r = await A('POST', 'hlidky', { rucne: true, nazev: 'Fitness', cena: 1190, typ: 'sluzba' });
+  assert.equal((await A('POST', `hlidky/${r.d.id}/cena`, { cena: 990 })).d.historie.length, 2);
+  assert.equal((await A('POST', `hlidky/${r.d.id}/cena`, { cena: -1 })).s, 400);
+});
+test('hledání a nejlevnější obchod', async () => {
+  const { postavKatalog } = await import('../server/katalog.js');
+  await postavKatalog();
+  let r = (await A('POST', 'hledani', { dotaz: 'Bósch WAN' })).d;
+  assert.deepEqual(r.vysledky.map(v => v.slug), ['bosch-wan-28', 'kryt-pro-bosch-wan-28']);
+  assert.equal((await A('POST', 'hledani', { dotaz: 'bosch neexistuje' })).d.vysledky[0].slug, 'bosch-wan-28');
+  for (const d of ['" OR *', '%', "'; DROP"]) assert.ok([200, 400].includes((await A('POST', 'hledani', { dotaz: d })).s), d);
+  const v = (await A('POST', 'vyrobek', { slug: 'bosch-wan-28' })).d;
+  assert.deepEqual(v.nabidky.map(n => [n.obchod, n.cena, n.pouzite]), [['Bazar', 3000, true], ['Levný', 5000, false], ['Drahý', 7000, false]]);
+  assert.equal(v.od, 5000); assert.equal(v.nabidky[1].doprava, null); assert.equal(v.nabidky[2].hodnoceni, 97); assert.equal(v.popis, 'Pere tiše .'); assert.deepEqual(v.parametry, [['kapacita', '9 kg']]);
+  assert.equal((await A('POST', 'vyrobek', { slug: 'neni' })).s, 400);
+  const n = (await A('POST', 'navic', { slug: 'bosch-wan-28' })).d;
+  assert.deepEqual([n.podobne.map(x => [x.slug, x.obrazek]), n.historie.body.map(x => x[1]), n.historie.poMesicich], [[['lg-abc', null]], [6000, 6200, 6500, 6400, 6400], 2]);
+  r = (await A('POST', 'hledani', { dotaz: 'pračky' })).d;
+  assert.deepEqual(r.vysledky.map(x => x.slug).sort(), ['bosch-wan-28', 'lg-abc']);
+  assert.equal((await A('POST', 'vyrobek', { slug: '../x' })).s, 404);
+  assert.equal((await A('POST', 'navic', { slug: '../x' })).s, 404);
+  const nas = (await A('POST', 'naseptavac', { dotaz: 'prack' })).d;
+  assert.deepEqual([nas.kategorie, nas.vysledky.map(x => x.slug).sort()], [[{ nazev: 'Pračky', oddeleni: 'domacnost' }], ['bosch-wan-28', 'lg-abc']]);
+  assert.deepEqual((await A('POST', 'naseptavac', { dotaz: 'p' })).d.vysledky, []);
+  const w = await A('POST', 'hlidky', { typ: 'zbozi', slug: 'bosch-wan-28' });
+  assert.equal(w.s, 200, w.d.chyba); assert.equal(w.d.historie[0][1], 5000); assert.equal(w.d.obchod, 'Levný');
+  assert.equal((await A('POST', 'hlidky', { url: O + '/vyrobek/bosch-wan-28/' })).s, 409);
+});
+test('úvodní výběr a oddělení', async () => {
+  const v = (await A('GET', 'vitrina')).d;
+  assert.ok(v.regal.length > 5 && v.regal.every(x => x.nazev && x.od === null));
+  assert.deepEqual([v.oddeleni.map(x => x.id), v.oblibene.map(x => x.slug)], [['domacnost'], ['bosch-wan-28']]);
+  assert.deepEqual(v.slevy.map(x => [x.slug, x.pokles, x.minrok]), [['bosch-wan-28', 22, true]]);
+  const o = (await A('POST', 'oddeleni', { id: 'domacnost' })).d;
+  assert.deepEqual([o.celkem, o.kategorie[0].nazev, o.vysledky[0].slug], [2, 'Pračky', 'bosch-wan-28']);
+  assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', razeni: 'nejlevnejsi' })).d.vysledky[0].slug, 'lg-abc');
+  assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', kategorie: "x' OR 1" })).d.celkem, 0);
+  assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', od: 30 })).d.vysledky.length, 0);
+  assert.equal((await A('POST', 'oddeleni', { id: 'nic' })).s, 404);
+});
+test('galerie varianty drží zvolenou barvu', async () => {
+  const { rozeber } = await import('../server/katalog.js'), f = n => `https://d25-a.sdn.cz/${n}.png`, v = (kod, nazev, i) => ({ normalizedName: kod, displayName: nazev, shopCount: 1, minPrice: 1e5, image: i, url: `/vyrobek/x/?varianta=${kod}` });
+  const product = { displayName: 'X', images: ['m1', 'm2', 'm3', 'm4', 'cizi'].map(f), normalizedNameExt: 'modra', variants: [v('modra', 'modrá', f('m1')), v('cerna', 'černá', f('c1'))] };
+  const r = rozeber({ product }, 'x');
+  assert.deepEqual(r.galerie.map(x => /(\w+)\.png/.exec(x)[1]), ['m1', 'm2', 'm3', 'm4']);
+  assert.ok(r.varianty.every(x => x.obrazek)); assert.notEqual(r.varianty[0].obrazek, r.varianty[1].obrazek);
+});
+test('výpadek: starší ceny zůstanou a doplňky neshodí stránku', async () => {
+  const { vyrobek, navic } = await import('../server/katalog.js');
+  vypadek = 1;
+  try {
+    assert.equal((await vyrobek('bosch-wan-28')).od, nej);
+    await assert.rejects(vyrobek('bosch-wan-28', null, 0), /nečitelná/);
+    assert.equal((await vyrobek('bosch-wan-28')).od, nej);
+    assert.equal((await A('POST', 'vyrobek', { slug: 'lego-75192' })).s, 502);
+  } finally { vypadek = 0; }
+  assert.equal((await A('POST', 'vyrobek', { slug: 'lego-75192' })).s, 200);
+  assert.ok((await navic('lego-75192')).podobne.length);
+});
+test('nabídky: příslušenství vydávané za výrobek se nepočítá', async () => {
+  const { bezOmylu, pouzite } = await import('../server/katalog.js'), n = (...c) => c.map(cena => ({ cena }));
+  assert.deepEqual(bezOmylu(n(690, 8193, 8385, 9099)).map(o => o.cena), [8193, 8385, 9099]);
+  assert.equal(bezOmylu(n(500, 900, 1000)).length, 3);
+  assert.equal(bezOmylu(n(90, 1205)).length, 2);
+  for (const x of ['Apple iPhone 17 Pro 256GB Kosmicky oranžová - A', 'Redmi 17 Black (A)', 'iPhone 13 modrá, bazar - jakost AB']) assert.equal(pouzite(x), true, x);
+  for (const x of ['DeLonghi ECAM 21.117 B', 'Zubní kartáček Oral B']) assert.equal(pouzite(x), false, x);
+  assert.equal(bezOmylu([{ cena: 3000, pouzite: true }, ...n(9000, 9100, 9200)]).length, 4);
+});
+test('varianty: barva a velikost řemínku zvlášť', async () => {
+  const { skupiny } = await import('../public/varianty.js');
+  const v = ['bílý řemínek M/L', 'bílý řemínek S/M', 'černý řemínek S/M'].map((nazev, i) => ({ kod: 'k' + i, nazev, od: 100 + i })), g = skupiny(v, 'k1');
+  assert.deepEqual(g.map(x => [x.nazev, x.volby.map(o => o.text)]), [['Barva', ['bílý řemínek', 'černý řemínek']], ['Velikost', ['M/L', 'S/M']]]);
+  assert.deepEqual([g[0].volby.find(o => o.vybrana).text, g[0].volby[1].kod, g[1].volby[0].kod], ['bílý řemínek', 'k2', 'k0']);
+});
+test('oddělení: kategorie patří tam, kam mají', async () => {
+  const { oddeleniPro } = await import('../public/oddeleni.js'), o = k => oddeleniPro(k)?.id ?? null;
+  assert.deepEqual(['Mobilní telefony', 'Chytré hodinky', 'Robotické sekačky', 'Robotické vysavače', 'Kávovary a espressa', 'Sportovní kamery', 'Chlapecké tenisky', 'Dětské vlhčené ubrousky', 'Kojenecká výživa', 'Cosi neznámého', null].map(o),
+    ['telefony', 'hodinky', 'dilna', 'domacnost', 'kuchyne', 'foto', 'moda', 'deti', 'deti', null, null]);
+});
+test('varianty: vlastní stránka i varianta téže stránky', async () => {
+  const { rozeber, hledej } = await import('../server/katalog.js');
+  const product = { displayName: 'TV 43"', images: [], variants: [
+    { normalizedName: '43', displayName: '43"', shopCount: 3, minPrice: 500000, url: '/vyrobek/tv-43/' }, { normalizedName: '55', displayName: '55"', shopCount: 2, minPrice: 700000, image: 'https://d25-a.sdn.cz/b.png', url: '/vyrobek/tv-55/' },
+    { normalizedName: 'bila', displayName: 'bílá', shopCount: 1, minPrice: 510000, url: '/vyrobek/tv-43/?varianta=bila' }, { normalizedName: 'bila', displayName: 'bílá', shopCount: 4, minPrice: 900000, url: '/vyrobek/tv-43/?varianta=bila' }, { normalizedName: 'x', displayName: 'x', shopCount: 0, url: '' }] };
+  const r = rozeber({ product }, 'tv-43');
+  assert.deepEqual(r.varianty.map(v => [v.kod, v.slug, v.od, v.obchodu, v.obrazek?.split('?')[0]]), [['43', undefined, 5000, 3, undefined], ['55', 'tv-55', 7000, 2, 'https://d25-a.sdn.cz/b.png'], ['bila', undefined, 5100, 1, undefined]]);
+  assert.doesNotThrow(() => hledej('512 gb'));
+});
+test('odkaz přímo na výrobek v obchodě', async () => {
+  const { najdiVyrobek, sablonaHledani, domenaZJmena, moznaDomena, dotaz, shoda, znaky } = await import('../server/obchody.js');
+  const L = `http://localhost:${obchod.address().port}`;
+  assert.equal(await najdiVyrobek(L, { nazev: 'Pračka Bosch WAN 28 bílá + ZDARMA prášek', cena: 5100 }), L + '/pracka-bosch-wan-28-bila/');
+  assert.equal(await najdiVyrobek(L, { nazev: 'Pračka Bosch WAN 28 bílá', cena: 9000 }), null, 'jiná cena = jiný výrobek');
+  assert.equal(await najdiVyrobek(L, { nazev: 'Pračka Bosch WAN 30 bílá', cena: 5000 }), null);
+  assert.equal(sablonaHledani('<form action="/hledat"><input type="hidden" name="k" value="1"><input type="search" name="string"></form>', 'https://a.cz'), 'https://a.cz/hledat?k=1&string=%DOTAZ%');
+  assert.equal(sablonaHledani('{"target":"https:\\/\\/www.a.cz\\/s?q={search_term_string}"}', 'https://a.cz'), 'https://www.a.cz/s?q=%DOTAZ%');
+  assert.equal(sablonaHledani('{"target":"https://zly.cz/s?q={x}"}', 'https://a.cz'), null);
+  assert.equal(sablonaHledani('<script src="https://cdn.myshoptet.com/a.js">', 'https://a.cz'), 'https://a.cz/vyhledavani/?string=%DOTAZ%');
+  assert.equal(sablonaHledani('<form action="/Search.aspx"><input type="text" name="exps"></form>', 'https://a.cz'), 'https://a.cz/Search.aspx?exps=%DOTAZ%');
+  assert.equal(sablonaHledani('url: "index.php?route=product/live"', 'https://a.cz'), 'https://a.cz/index.php?route=product/search&search=%DOTAZ%');
+  assert.equal(shoda(znaky('Niceboy Titan 4 Barva: Černá'), 'https://a.cz/niceboy-airsport-4-cerna-sluchatka/'), 0);
+  assert.equal(shoda(znaky('Xiaomi Watch 6 šedé'), 'https://a.cz/bazar/xiaomi-watch-6-sede/'), 0);
+  assert.equal(domenaZJmena('PLANEO'), 'planeo.cz');
+  assert.equal(dotaz('Apple iPhone 16 128GB Černá (E-SIM) - Stav telefonu: A + ZDARMA obal'), 'Apple iPhone 16 128GB Černá');
+  assert.equal(domenaZJmena('MAXmobil MAX-shop.cz'), 'max-shop.cz'); assert.equal(domenaZJmena('PENTA CZ s.r.o.'), null);
+  assert.deepEqual(moznaDomena('ABS MOBIL s.r.o.'), ['absmobil.cz', 'abs-mobil.cz']); assert.deepEqual(moznaDomena('QuikSet – prodej a servis'), ['quikset.cz']);
+  const r = await A('GET', 'koupit?slug=bosch-wan-28&n=neexistuje');
+  assert.equal(r.s, 302);
+});
+test('únik ze složky, zrušení účtu a úklid', async () => {
+  assert.equal((await fetch(Z + '/..%2f..%2fpackage.json')).status, 404);
+  assert.equal((await A('DELETE', 'ja', { heslo: 'x' })).s, 403);
+  assert.equal((await A('DELETE', 'ja', { heslo: 'dlouheheslo' })).s, 200);
+  assert.equal((await A('GET', 'ja')).s, 401);
+  assert.equal(db.prepare('SELECT count(*) n FROM polozky').get().n, 1);
+});
