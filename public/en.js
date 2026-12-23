@@ -145,6 +145,7 @@ export const HLASKY = {
   'Cena platí jen se slevovým kódem.': 'The price needs a discount code.', 'Sledujeme ji ale teprve krátce.': 'We have only been tracking it for a short time, though.',
 };
 export const KATEGORIE = {
+  'Aparatury pro kytary': 'Guitar amplifiers', 'Audio kabely': 'Audio cables', 'Bluetooth adaptéry': 'Bluetooth adapters', 'Digitální kamery': 'Camcorders', 'Držáky na ovladače': 'Controller stands', 'Hračky pro psy': 'Dog toys', 'Hry pro Xbox 360': 'Xbox 360 games', 'Hubice k vysavačům': 'Vacuum cleaner nozzles', 'Klíčenky a přívěsky na klíče': 'Key rings', 'Obaly na herní konzole': 'Console cases', 'Příslušenství pro VR': 'VR accessories', 'Stolní počítače': 'Desktop computers', 'Stylusy pro mobilní telefony a tablety': 'Styluses', 'VR brýle': 'VR headsets',
   'Externí pevné disky': 'External hard drives', 'Mobilní telefony': 'Mobile phones', 'Hodinky': 'Watches', 'SSD disky': 'SSD drives', 'Vrtačky': 'Drills', 'Notebooky': 'Laptops', 'Televizory': 'TVs',
   'Chytré hodinky': 'Smart watches', 'Sluchátka': 'Headphones', 'Stavebnice LEGO': 'LEGO sets', 'Tiskárny': 'Printers', 'Elektrické zubní kartáčky': 'Electric toothbrushes', 'Lednice': 'Fridges',
   'Bluetooth reproduktory': 'Bluetooth speakers', 'Pračky': 'Washing machines', 'Fritézy': 'Air fryers', 'Kávovary a espressa': 'Coffee machines', 'Mixéry a šlehače': 'Mixers and blenders',
