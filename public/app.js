@@ -258,7 +258,13 @@ async function oddeleni(id) {
   $('.filtr').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('vic' in b.dataset) { moje.vsechny = true; kresli(); $(`.filtr button:nth-child(14)`)?.focus(); return; } moje.kategorie = b.dataset.kat || null; obnov().then(() => [...app.querySelectorAll('[data-kat]')].find(x => x.dataset.kat === (moje.kategorie ?? ''))?.focus({ preventScroll: true })); };
   $('#razeni').onchange = e => { moje.razeni = e.target.value; obnov(); };
   $('#dalsi').onclick = e => zkus(async () => { const d_ = dotazu, r = await nacti(moje.vysledky.length); if (d_ !== dotazu) return; moje.vysledky.push(...r.vysledky); if (platne()) kresli(); }, e.currentTarget);
-  if (moje.vysledky) kresli(); else await obnov();
+  const prvni = async () => {
+    await obnov();
+    if (moje.vysledky || !platne() || !ja) return;
+    $('#stav').textContent = 'Zboží se nepodařilo načíst.'; $('#nalezene').innerHTML = '<button type="button" id="znovu">Zkusit znovu</button>';
+    $('#znovu').onclick = () => { $('#stav').textContent = ''; $('#nalezene').innerHTML = KOSTRY; prvni(); };
+  };
+  if (moje.vysledky) kresli(); else await prvni();
 }
 
 const volby = { doprava: false, pouzite: false, vsechny: false, dni: 400 };
@@ -392,7 +398,7 @@ function detail(id) {
     const n = r.nabidky.find(o => !o.pouzite); if (n && $('#kup')) $('#kup').innerHTML = tlKoupit(r, n);
   }).catch(() => {});
   const nahrad = n => { hlidky = hlidky.map(x => x.id === n.id ? n : x); if (location.hash === '#w-' + n.id) detail(id); };
-  app.querySelectorAll('[data-dni]').forEach(b => b.onclick = () => { dniGrafu = Number(b.dataset.dni); detail(id); $(`[data-dni="${dniGrafu}"]`).focus(); });
+  app.querySelectorAll('[data-dni]').forEach(b => b.onclick = () => { const [p, c] = [$('#d-prah').value, $('#d-cil').value]; dniGrafu = Number(b.dataset.dni); detail(id); $('#d-prah').value = p; $('#d-cil').value = c; $(`[data-dni="${dniGrafu}"]`).focus(); });
   $('#hlidani').onsubmit = e => { e.preventDefault(); zkus(async () => { nahrad(await api('PATCH', 'hlidky/' + id, { prah: Number($('#d-prah').value), cil: castka($('#d-cil').value) })); rekni('Uloženo.'); }, e.submitter); };
   if (rucne) $('#rucni').onsubmit = e => { e.preventDefault(); zkus(async () => {
     const c = castka($('#d-cena').value); if (!c) throw new Error('Zadejte cenu.');
@@ -504,6 +510,14 @@ function otevri(z = {}) {
 // Titulek okna podle stránky, ať se dá vyznat v záložkách a v historii
 new MutationObserver(() => { const n = !$('.uvodni,.cely') && $('h1', app)?.textContent; document.title = n ? `${n} | HlídačCen` : 'HlídačCen'; }).observe(app, { childList: true });
 const nacti = async () => { [ja, hlidky] = await Promise.all([api('GET', 'ja'), api('GET', 'hlidky')]); };
+const stranka = async (f, nazev) => {
+  const h = location.hash;
+  try { await f(); } catch (e) {
+    if (e.kod === 401) { ja = null; ukaz(); return; }
+    if (location.hash !== h) return;
+    app.innerHTML = `${lista(h.slice(1))}<main class="pas uzka"><h1>${nazev}</h1><p class="chyba">${esc(e.message)}</p><button id="znovu">Zkusit znovu</button></main>`; napojHledani(); $('#znovu').onclick = () => stranka(f, nazev);
+  }
+};
 async function ukaz() {
   if (!ja) return vstup(false);
   const h = location.hash.slice(1), m = /^w-(\d+)$/.exec(h);
@@ -515,8 +529,8 @@ async function ukaz() {
   else if (/^v-[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(h)) await vyrobek(...h.slice(2).split('/'));
   else if (/^k-[a-z]+$/.test(h)) await oddeleni(h.slice(2));
   else if (h === 'hledat') await hledani();
-  else if (h === 'upozorneni') await zkus(upozorneni);
-  else if (h === 'nastaveni') await zkus(nastaveni);
+  else if (h === 'upozorneni') await stranka(upozorneni, 'Upozornění');
+  else if (h === 'nastaveni') await stranka(nastaveni, 'Nastavení');
   else prehled();
 }
 async function start() {
