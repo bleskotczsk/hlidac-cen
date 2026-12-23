@@ -72,40 +72,73 @@ const vyrobky = () => seznam ??= soubor('snimek').then(d => {
   }));
   const podle = new Map();
   for (const x of l) { podle.set(x.slug, x); for (const y of x.varianty) if (y.jinde && !podle.has(y.jinde)) podle.set(y.jinde, x); }
-  return { cas: d.cas, l, podle };
+  nachystej(l);
+  return { cas: d.cas, l, podle, kat: [...new Set(l.map(x => x.kategorie))].filter(oddeleniPro) };
 }).catch(e => { seznam = null; throw e; });
 
 const text = s => ' ' + slovaDotazu(s).join(' ') + ' ';
-const priprav = x => x.t ??= { n: text(x.nazev), k: text(`${x.nazev} ${x.kategorie}`), z: text(x.kategorie), v: x.varianty.map(y => text(`${y.nazev} ${y.hledej ?? ''}`)), slov: slovaDotazu(x.nazev).length };
+const textKategorie = new Map();
+const kategorieText = k => { let t = textKategorie.get(k); if (!t) textKategorie.set(k, t = text(k)); return t; };
+const priprav = x => {
+  if (x.t) return x.t;
+  const sl = slovaDotazu(x.nazev), z = kategorieText(x.kategorie); let v;
+  const zk = z.trim().split(' ').filter(w => !sl.includes(w));
+  return x.t = { n: ' ' + sl.join(' ') + ' ', k: ' ' + [...sl, ...zk].join(' ') + ' ', z, slov: sl.length, get v() { return v ??= x.varianty.map(y => text(`${y.nazev} ${y.hledej ?? ''}`)); } };
+};
+/** Texty pro hledání si nachystáme po kouskách předem, ať první písmeno v hledání nečeká. */
+function nachystej(l) {
+  let i = 0;
+  const kus = () => { const do_ = performance.now() + 8; while (i < l.length && performance.now() < do_) priprav(l[i++]).v; if (i < l.length) setTimeout(kus, 16); };
+  setTimeout(kus, 60);
+}
 // Jak lidé píšou a jak se zboží jmenuje v katalogu
-const JINAK = { mikrovlnka: ['mikrovln'], pneumatiky: ['pneu'], pneumatika: ['pneu'], topeni: ['primotop', 'konvektor'], panev: ['panv'], hrnec: ['hrnc'], granule: ['krmivo'], notas: ['notebook'], ntb: ['notebook'], telka: ['televiz'], tv: ['televiz'], boty: ['tenisk', 'obuv'], kolo: ['kola'], tuzky: ['pastel', 'pera'], tuzka: ['pastel', 'pera'], prani: ['praci'], delonghi: ['longhi'], horkovzdusna: ['fritez'], airfryer: ['fritez'], repro: ['reproduktor'], vune: ['parfem'], hracky: ['hrack', 'stavebnic', 'panenk'], mobil: ['mobiln'], zidle: ['zidl'], leky: ['vitamin'], plinky: ['pleny'], ifone: ['iphone'], ajfon: ['iphone'], iphon: ['iphone'], plejstejsn: ['playstation'], televise: ['televiz'], ledka: ['zarovk'] };
+const JINAK = { __proto__: null, mikrovlnka: ['mikrovln'], pneumatiky: ['pneu'], pneumatika: ['pneu'], topeni: ['primotop', 'konvektor'], panev: ['panv'], hrnec: ['hrnc'], granule: ['krmivo'], notas: ['notebook'], ntb: ['notebook'], telka: ['televiz'], tv: ['televiz'], boty: ['tenisk', 'obuv'], kolo: ['kola'], tuzky: ['pastel', 'pera'], tuzka: ['pastel', 'pera'], prani: ['praci'], delonghi: ['longhi'], horkovzdusna: ['fritez'], airfryer: ['fritez'], repro: ['reproduktor'], vune: ['parfem'], hracky: ['hrack', 'stavebnic', 'panenk'], mobil: ['mobiln'], zidle: ['zidl'], leky: ['vitamin'], plinky: ['pleny'], ifone: ['iphone'], ajfon: ['iphone'], iphon: ['iphone'], plejstejsn: ['playstation'], televise: ['televiz'], ledka: ['zarovk'] };
 // „kočárek“ a „kočárky“, „strojek“ a „strojky“; u delších slov i uprostřed: „koloběžka“ v „elektrokoloběžky“
 const kmen = w => /\d/.test(w) || w.length < 5 ? w : /e[kc]$/.test(w) && w.length > 6 ? w.slice(0, -2) : w.slice(0, -1);
-const ma = (t, w) => { const k = kmen(w); return t.includes(k.length > 6 && !/\d/.test(k) ? k : ' ' + k) || !!JINAK[w]?.some(j => t.includes(' ' + j)); };
+const tvary = new Map();
+const tvar = w => { let r = tvary.get(w); if (!r) { const k = kmen(w); if (tvary.size > 500) tvary.clear(); tvary.set(w, r = [k.length > 6 && !/\d/.test(k) ? k : ' ' + k, ...(JINAK[w] ?? []).map(j => ' ' + j)]); } return r; };
+const ma = (t, w) => { for (const k of tvar(w)) if (t.includes(k)) return true; return false; };
 // Překlep: „samsnug“ i „kavovr“ najde nejbližší slovo, které v ukázce opravdu je
 let slovnik;
 const vzdal = (a, b, max) => {
   if (Math.abs(a.length - b.length) > max) return 9;
-  let p2, p = [...Array(b.length + 1).keys()];
-  for (let i = 1; i <= a.length; i++) { const r = [i]; for (let j = 1; j <= b.length; j++) { r[j] = Math.min(p[j] + 1, r[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); if (p2 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) r[j] = Math.min(r[j], p2[j - 2] + 1); } p2 = p; p = r; }
+  let p2, p = [...Array(b.length + 1).keys()], drive = 0;
+  for (let i = 1; i <= a.length; i++) {
+    const r = [i]; let nejm = i;
+    for (let j = 1; j <= b.length; j++) {
+      r[j] = Math.min(p[j] + 1, r[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); if (p2 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) r[j] = Math.min(r[j], p2[j - 2] + 1);
+      if (r[j] < nejm) nejm = r[j];
+    }
+    if (nejm > max && drive >= max) return 9; // blíž už to nebude
+    drive = nejm; p2 = p; p = r;
+  }
   return p[b.length];
 };
+const kostra = t => t.replace(/[aeiouy]/g, '');
 const oprav = (w, l) => {
   if (w.length < 4 || /\d/.test(w) || JINAK[w]) return w;
-  if (!slovnik) { slovnik = new Map(); for (const x of l) for (const y of new Set(priprav(x).k.trim().split(' '))) if (y.length > 3 && !/\d/.test(y)) slovnik.set(y, (slovnik.get(y) ?? 0) + 1); }
+  if (!slovnik) { slovnik = new Map(); for (const x of l) for (const y of new Set(priprav(x).k.trim().split(' '))) if (y.length > 3 && !/\d/.test(y)) slovnik.set(y, (slovnik.get(y) ?? 0) + 1); slovnik = [...slovnik].map(([y, n]) => { const z = kmen(y); return [y, n, z, kostra(z), kostra(y)]; }); }
   const max = w.length > 7 ? 2 : 1; let nej = w, sk = 99;
-  const kostra = t => t.replace(/[aeiouy]/g, ''), kw = kostra(w);
-  for (const [y, n] of slovnik) {
-    const z = kmen(y), d = Math.min(vzdal(w, y, max), vzdal(w, z, max) + .1, y.length > w.length ? vzdal(w, y.slice(0, w.length), max) + .4 : 9);
+  const kw = kostra(w);
+  for (const [y, n, z, kz, ky] of slovnik) {
+    const d = Math.min(vzdal(w, y, max), vzdal(w, z, max) + .1, y.length > w.length ? vzdal(w, y.slice(0, w.length), max) + .4 : 9);
     // Stejné souhlásky znamenají vynechanou nebo prohozenou samohlásku, to je nejčastější překlep
-    const s = d - Math.min(.3, n / 400) - (kostra(z) === kw || kostra(y) === kw ? .3 : 0);
+    const s = d - Math.min(.3, n / 400) - (kz === kw || ky === kw ? .3 : 0);
     if (d <= max + .1 && s < sk) { sk = s; nej = y; }
   }
   return nej;
 };
+/** Jak dobře hledání sedí na kategorii; menší číslo je lepší. */
+function shodaKategorie(z, ss, kmeny) {
+  // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
+  // „telefon“ jsou mobilní telefony, ne dětský telefon; „kolo“ není koloběžka
+  const vKat = z.trim().split(' '), sedi = (y, w) => (y.startsWith(kmen(w)) && y.length <= w.length + 3) || !!JINAK[w]?.some(j => y.startsWith(j));
+  const kat = vKat.every(y => ss.some(w => sedi(y, w))) ? 5 : !/ (na|pro|k|ke|do) /.test(z) && !/ (detsk|hrack)/.test(z) && ss.every(w => vKat.some(y => sedi(y, w))) ? 4 : ss.some(w => sedi(vKat[0], w)) ? 1 : 0;
+  return (jeDoplnek(z, kmeny) ? 4 : 0) - kat;
+}
 function najdi(l, ss, dotaz) {
   if (!ss.length) return [];
-  const out = [];
+  const out = [], podleKat = new Map(), kmeny = ss.map(kmen), cela = ss.map(w => ` ${w} `);
   for (const x of l) {
     const t = priprav(x), zbyva = ss.filter(w => !ma(t.k, w)); let v = null;
     if (zbyva.length) {
@@ -115,17 +148,19 @@ function najdi(l, ss, dotaz) {
       if (!f.length && !zbyva.every(w => t.v.some(y => ma(y, w)))) continue;
       v = podleDotazu(dotaz, f.length ? f : x.varianty) ?? f[0];
     }
-    const vNazvu = ss.filter(w => ma(t.n, w)).length, presne = ss.filter(w => t.n.includes(` ${w} `)).length;
-    // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
-    // „telefon“ jsou mobilní telefony, ne dětský telefon; „kolo“ není koloběžka
-    const vKat = t.z.trim().split(' '), sedi = (y, w) => (y.startsWith(kmen(w)) && y.length <= w.length + 3) || !!JINAK[w]?.some(j => y.startsWith(j));
-    const kat = vKat.every(y => ss.some(w => sedi(y, w))) ? 5 : !/ (na|pro|k|ke|do) /.test(t.z) && !/ (detsk|hrack)/.test(t.z) && ss.every(w => vKat.some(y => sedi(y, w))) ? 4 : ss.some(w => sedi(vKat[0], w)) ? 1 : 0;
-    const doplnek = jeDoplnek(t.z, ss.map(kmen)) ? 4 : 0;
-    out.push([doplnek + (ss.length - vNazvu) * 2.5 - kat - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v } : x]);
+    const vNazvu = ss.filter(w => ma(t.n, w)).length, presne = cela.filter(w => t.n.includes(w)).length;
+    let zk = podleKat.get(t.z); if (zk === undefined) podleKat.set(t.z, zk = shodaKategorie(t.z, ss, kmeny));
+    out.push([zk + (ss.length - vNazvu) * 2.5 - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v } : x]);
   }
   return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
+// Našeptávač, výsledky i jejich další stránky se ptají na totéž
+let posledni = null;
 function hledej(l, dotaz) {
+  if (posledni?.l === l && posledni.dotaz === dotaz) return posledni.v;
+  const v = vyhledej(l, dotaz); posledni = { l, dotaz, v }; return v;
+}
+function vyhledej(l, dotaz) {
   // „iphone17“ je „iphone 17“, pokud tak nezačíná žádný výrobek
   let sl = slovaDotazu(dotaz).flatMap(w => /^[a-z]{4,}\d+$/.test(w) && !l.some(x => priprav(x).k.includes(' ' + w)) ? w.match(/[a-z]+|\d+/g) : [w]), priblizne = false, opraveno = null;
   // „kavovr“ sedí začátkem i na „kávoviny“; když takhle žádné slovo nezačíná a oprava najde víc zboží, vezmeme ji
@@ -160,8 +195,8 @@ async function stav(znovu) {
 export async function api(m, cesta, b = {}) {
   if (cesta === 'vitrina') { setTimeout(() => vyrobky().catch(() => {}), 300); const v = await soubor('vitrina'); return v; }
   if (cesta === 'naseptavac') {
-    const { l } = await vyrobky(), { r, opraveno } = hledej(l, b.dotaz), k = new Map(), sl = slovaDotazu(opraveno ?? b.dotaz);
-    for (const x of l) if (!k.has(x.kategorie) && oddeleniPro(x.kategorie) && sl.every(w => ma(text(x.kategorie), w))) k.set(x.kategorie, 1);
+    const { l, kat } = await vyrobky(), { r, opraveno } = hledej(l, b.dotaz), k = new Map(), sl = slovaDotazu(opraveno ?? b.dotaz);
+    for (const x of kat) if (sl.every(w => ma(kategorieText(x), w))) k.set(x, 1);
     return { kategorie: [...k.keys()].slice(0, 2).map(nazev => ({ nazev, oddeleni: oddeleniPro(nazev).id })), vysledky: r.slice(0, 6).map(naKartu) };
   }
   if (cesta === 'hledani') {

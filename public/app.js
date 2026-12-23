@@ -528,7 +528,7 @@ async function nastaveni() {
       if (!document.startViewTransition || klidne.matches || document.hidden) { zmen(); return; }
       d.style.setProperty('--vx', r.x + r.width / 2 + 'px'); d.style.setProperty('--vy', r.y + r.height / 2 + 'px'); d.classList.add('meni-vzhled');
       const p = prechod = document.startViewTransition(zmen); for (const x of [p.ready, p.updateCallbackDone]) x.catch(() => {});
-      p.finished.catch(() => {}).then(() => { if (prechod === p) d.classList.remove('meni-vzhled'); });
+      menil = p; p.finished.catch(() => {}).then(() => { if (menil === p) d.classList.remove('meni-vzhled'); });
     });
     app.querySelectorAll('[data-vzh]').forEach(x => x.setAttribute('aria-pressed', x === b));
   });
@@ -659,7 +659,7 @@ addEventListener('hashchange', e => {
   if (document.startViewTransition && !klidne.matches && !document.hidden) { const p = prechod = document.startViewTransition(() => { ukaz(); }); for (const s of [p.ready, p.finished, p.updateCallbackDone]) s.catch(() => {}); } else ukaz();
 });
 // Prolínání překrývá celou stránku: klepnutí ho hned ukončí a předáme ho tomu, co je pod prstem
-let prechod;
+let prechod, menil;
 addEventListener('pointerdown', () => { prechod?.skipTransition(); prechod = null; }, true);
 addEventListener('click', e => {
   if (e.target !== document.documentElement) return;

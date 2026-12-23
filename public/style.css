@@ -2,7 +2,7 @@
 :root{color-scheme:light!important;--zl:#ffcf1a;--police:#e5ae00;--bg:#fff;--ink:#141311;--tis:#625e55;--linka:#e4dfd4;--karta:#fff;--slaba:#f5f2ea;--cer:#d10f1f;--cert:#c40d1c;--zel:#0b7a3b;--stin:linear-gradient(#0000 0 0);--sir:112%;--noc:#141311;--jantar:#f2a100;--kraj:max(16px,calc((100vw - 1240px)/2));--hvez:#e09600;--merk:#141311;--lesk:#fff;--vypl:.42}
 :root[data-tema=dark]{color-scheme:dark!important;--zl:#f2c200;--police:#c79600;--bg:#151411;--ink:#f5f2ea;--tis:#b3ada0;--linka:#37342d;--karta:#201e1a;--slaba:#26241f;--cert:#ff8b80;--zel:#6fd39a;--stin:linear-gradient(#0002 0 0);--hvez:#ffcf1a;--merk:#3a3630;--lesk:#37342d;--vypl:.2}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-html{scroll-padding-top:20px}
+html{scroll-padding:20px 0 96px}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Archivo,"Segoe UI",Roboto,sans-serif;overflow-x:clip;overflow-wrap:break-word;-webkit-text-size-adjust:100%}
 #app{display:flex;flex-direction:column;min-height:100dvh}#app>footer{margin-top:auto}#app>.cely{flex:1}
 h1,h2,p,ul,ol,dl,dd{margin:0;padding:0}h1,h2,.cena,.znacka,dd,.srovnani b{font-stretch:var(--sir);font-weight:800;letter-spacing:-.02em}
@@ -42,7 +42,7 @@ nav{display:flex;gap:4px;margin-left:auto}nav a{position:relative;display:flex;a
 
 /* úvod s regálem */
 .uvodni{padding-bottom:34px;background:radial-gradient(ellipse 128% 100% at 46% -6%,var(--zl) 50%,#fbb60a 60%,var(--jantar) 67%,#b96d00 77%,#5d3300 86%,var(--noc) 95%)}
-.uvodni .lista,.uvod{position:relative;z-index:2}.uvod{z-index:4}.navrch{position:relative;background:var(--bg);border-radius:34px 34px 0 0;margin-top:-34px}.uvod{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:20px clamp(28px,5vw,72px);align-items:end;padding-block:clamp(20px,3.4vw,44px) clamp(18px,2.6vw,34px)}
+.uvodni .lista,.uvod{position:relative;z-index:2}.uvod{z-index:4}.uvod:has(#napoveda:not([hidden])){z-index:6}.navrch{position:relative;background:var(--bg);border-radius:34px 34px 0 0;margin-top:-34px}.uvod{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:20px clamp(28px,5vw,72px);align-items:end;padding-block:clamp(20px,3.4vw,44px) clamp(18px,2.6vw,34px)}
 .uvod h1{font-size:clamp(38px,6vw,76px);line-height:.98;letter-spacing:-.035em}.uvod p{font-size:18px;margin-bottom:14px}.uvod .tipy{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}.tipy button{background:#14131114;color:#141311;border-radius:99px;min-height:44px;padding:6px 16px;font-size:15px;font-weight:600}
 .regal{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(142px,1fr);overflow-x:auto;scrollbar-width:none;padding-inline:max(8px,calc((100vw - 1256px)/2));background:linear-gradient(to top,#0c0b0a 0 100px,#ffcf1a 100px 103px,#3a2a10 103px 120px,transparent 120px);background-attachment:local;scroll-snap-type:x proximity}.regal::-webkit-scrollbar{display:none}
 .kus{display:grid;grid-template-rows:clamp(170px,19vw,236px) 104px;text-decoration:none;color:#141311;scroll-snap-align:center;padding-inline:5px}
@@ -135,7 +135,7 @@ nav a[aria-current] .ik{animation:nadskoc .45s}.pocet,.stitek{animation:vyskoc .
 .hlavni-f{scale:.96;transition:opacity .25s,scale .4s cubic-bezier(.2,.8,.2,1)}.hotova .hlavni-f{scale:1}.nahledy button[aria-pressed=true] img{scale:1.08}.nahledy img{transition:scale .25s}
 .kresli .g-cara{animation:kresli 1.2s ease-out backwards}@keyframes kresli{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}.kresli .g-vypl{animation:zjev .8s .5s backwards}.kresli circle{transform-box:fill-box;transform-origin:center;animation:vyskoc .4s .95s backwards cubic-bezier(.3,1.7,.5,1)}@keyframes zjev{from{opacity:0}}
 dialog[open]{animation:okno .32s cubic-bezier(.2,.9,.3,1.1)}dialog[open]::backdrop{animation:zjev .25s}@keyframes okno{from{opacity:0;translate:0 26px;scale:.96}}
-details[open]>:not(summary){animation:vejde .35s}#napoveda:not([hidden]){animation:zjev .16s}
+details[open]>:not(summary){animation:vejde .35s}#napoveda:not([hidden]){animation:zjev .16s}::view-transition{pointer-events:none}
 ::view-transition-old(root){animation-duration:.16s}::view-transition-new(root){animation-duration:.24s}
 /* změna vzhledu se rozběhne od stisknutého tlačítka */
 .meni-vzhled::view-transition-old(root){animation:none}.meni-vzhled::view-transition-new(root){animation:kruh .6s ease-in-out;mix-blend-mode:normal}@keyframes kruh{from{clip-path:circle(0 at var(--vx) var(--vy))}to{clip-path:circle(150vmax at var(--vx) var(--vy))}}
