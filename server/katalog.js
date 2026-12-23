@@ -153,7 +153,7 @@ export function vitrina() {
   return {
     regal: REGAL.map(r => { const z = zname.get(r.slug); return { ...r, od: z?.od ?? null, obchodu: z?.obchodu ?? null, presne: !r.varianta }; }),
     oddeleni: ODDELENI.flatMap(o => { const s = podle.get(o.id); return s ? [{ id: o.id, pocet: s.pocet }] : []; }),
-    slevy: q('SELECT * FROM vyrobky WHERE pokles>=5 AND obchodu>2 AND obrazek IS NOT NULL ORDER BY pokles DESC LIMIT 30').all().filter(z => oddeleniPro(z.kat)).slice(0, 10).map(z => naKartu(z.slug, z)),
+    slevy: q('SELECT * FROM vyrobky WHERE pokles>=5 AND obchodu>2 AND obrazek IS NOT NULL ORDER BY pokles DESC LIMIT 60').all().filter(z => oddeleniPro(z.kat)).slice(0, 20).map(z => naKartu(z.slug, z)),
     oblibene: [0, 1].flatMap(i => l.map(s => s.vzor[i]).filter(Boolean)).slice(0, 15).map(z => naKartu(z.slug, z)),
   };
 }
@@ -212,10 +212,12 @@ export function rozeber(odpoved, slug) {
   };
 }
 /** Vývoj nejnižší ceny za rok: starší data po měsících, poslední tři měsíce po dnech. Dny, kdy cenu kazilo příslušenství nebo použitý kus, vynecháme. */
-export function zTrendu(odpoved) {
-  const body = (odpoved?.pricePoints ?? []).filter(x => x.minPriceHa > 0 && x.minPriceHa >= (x.medianPriceHa || 0) * .45).sort((a, b) => a.date - b.date)
+export function zTrendu(odpoved, od = Infinity) {
+  // Za kolik se výrobek prodává dnes, za to se prodával i dřív: takový záznam omyl není
+  const jisty = x => x.minPriceHa >= od * 97;
+  const body = (odpoved?.pricePoints ?? []).filter(x => x.minPriceHa > 0 && (jisty(x) || x.minPriceHa >= (x.medianPriceHa || 0) * .45)).sort((a, b) => a.date - b.date)
     // Jednorázový propad hluboko pod běžnou cenu i pod sousední záznamy není sleva, ale omylem zařazená nabídka
-    .filter((x, i, l) => { const okoli = [l[i - 2], l[i - 1], l[i + 1], l[i + 2]].filter(Boolean).map(y => y.minPriceHa).sort((a, b) => a - b); return !(x.minPriceHa < (x.medianPriceHa || 0) * .62 && okoli.length && x.minPriceHa < okoli[okoli.length >> 1] * .72); })
+    .filter((x, i, l) => { const okoli = [l[i - 2], l[i - 1], l[i + 1], l[i + 2]].filter(Boolean).map(y => y.minPriceHa).sort((a, b) => a - b); return jisty(x) || !(x.minPriceHa < (x.medianPriceHa || 0) * .62 && okoli.length && x.minPriceHa < okoli[okoli.length >> 1] * .72); })
     .map(x => [x.date * 1000, x.minPriceHa / 100]);
   if (body.length < 2) return null;
   let poMesicich = 0; while (body[poMesicich + 1]?.[0] - body[poMesicich][0] > 20 * DEN) poMesicich++;
@@ -278,7 +280,7 @@ export async function navic(slug, varianta = null) {
   const r = await vyrobek(slug, varianta), k = `${slug}?${varianta ?? ''}`, m = doplnky.get(k);
   if (m && m.cas > Date.now() - 12 * 36e5) return m.p;
   const p = Promise.all([
-    r.od ? stahniJson(`${ZBOZI}/api/v3/pricetrend/product-v3/${Number(r.id)}`, { monthsBack: 13 }).then(zTrendu).catch(() => null) : null,
+    r.od ? stahniJson(`${ZBOZI}/api/v3/pricetrend/product-v3/${Number(r.id)}`, { monthsBack: 13 }).then(x => zTrendu(x, r.od)).catch(() => null) : null,
     stahniJson(`${ZBOZI}/api/v1/product/${Number(r.id)}/similar?limit=24`).then(x => zPodobnych(x, slug)).catch(() => []),
   ]).then(([historie, podobne]) => {
     const vyvoj = historie && r.od ? shrnuti(historie, r.od) : null;

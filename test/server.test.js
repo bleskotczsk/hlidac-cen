@@ -61,6 +61,13 @@ test('účty', async () => {
   assert.equal((await B('POST', 'registrace', { email: 'b@b.cz', heslo: 'dlouheheslo' })).s, 200);
 });
 let id;
+test('jazyk účtu', async () => {
+  const jazyk = async () => (await A('GET', 'ja')).d.jazyk;
+  assert.equal(await jazyk(), 'cs');
+  await A('PATCH', 'ja', { jazyk: 'en' }); assert.equal(await jazyk(), 'en');
+  await A('PATCH', 'ja', { jazyk: 'xx' }); await A('PATCH', 'ja', { mail: true }); assert.equal(await jazyk(), 'en');
+  await A('PATCH', 'ja', { jazyk: 'cs' }); assert.equal(await jazyk(), 'cs');
+});
 test('přidání, pokles a upozornění', async () => {
   const r = await A('POST', 'hlidky', { url: O + '/p', typ: 'zbozi' });
   assert.equal(r.s, 200, r.d.chyba); id = r.d.id; assert.equal(r.d.nazev, 'Konvice');
@@ -215,6 +222,18 @@ test('odkaz přímo na výrobek v obchodě', async () => {
   assert.deepEqual(moznaDomena('ABS MOBIL s.r.o.'), ['absmobil.cz', 'abs-mobil.cz']); assert.deepEqual(moznaDomena('QuikSet – prodej a servis'), ['quikset.cz']);
   const r = await A('GET', 'koupit?slug=bosch-wan-28&n=neexistuje');
   assert.equal(r.s, 302);
+});
+test('tlačítko do obchodu: výrobek ve výsledcích hledání, jinak hledání v obchodě, nikdy úvodní stránka', async () => {
+  const { vysledkyHledani, znaky, nahradni, dotaz, prvniVysledek } = await import('../server/obchody.js');
+  const html = '<a href="/">Domů</a><a href="/kosik">Bosch WAN 28 košík</a><a href="/p/1?a=1&amp;b=2" title="Pračka Bosch WAN 28 černá"><img></a><a href="/p/2"><b>Pračka Bosch</b> <i>WAN 29</i> bílá</a><a href="https://jinde.cz/p/1">Pračka Bosch WAN 28 černá</a>';
+  const v = vysledkyHledani(html, 'https://obchod.cz/hledani?q=x', znaky('Pračka Bosch WAN 28 černá')).sort((a, b) => b[0] - a[0]);
+  assert.equal(v[0][1], 'https://obchod.cz/p/1?a=1&b=2');
+  assert.ok(v.every(x => new URL(x[1]).hostname === 'obchod.cz' && !/kosik|p\/2/.test(x[1])));
+  assert.equal(prvniVysledek('https://www.obchod.cz', 'Pračka Bosch WAN 28 + dárek zdarma'), 'https://duckduckgo.com/?q=%5Csite%3Aobchod.cz%20Pra%C4%8Dka%20Bosch%20WAN%2028');
+  assert.equal(dotaz('Apple iPhone 17 256 GB (MG6A4CZ/A), černý'), 'Apple iPhone 17 256 GB');
+  const n = { nazev: 'Pračka Bosch WAN 28' };
+  assert.deepEqual(nahradni({ web: 'https://a.cz', hledani: 'https://a.cz/h?q=%DOTAZ%' }, n), { url: 'https://a.cz/h?q=Pra%C4%8Dka%20Bosch%20WAN%2028', druh: 'hledani' });
+  assert.equal(nahradni({ web: 'https://a.cz' }, n).druh, 'prvni');
 });
 test('karta drží cenu výchozí varianty a přesně načtené údaje', async () => {
   const z = slug => db.prepare('SELECT od,obchodu,kat FROM vyrobky WHERE slug=?').get(slug);

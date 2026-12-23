@@ -12,6 +12,7 @@ test('každá věta aplikace má anglický překlad se stejnými místy k dopln�
   const mista = s => (s.match(/\{\d\}/g) ?? []).sort().join();
   assert.deepEqual(Object.entries(VETY).filter(([a, b]) => mista(a) !== mista(b)), []);
   assert.deepEqual(Object.values(VETY).filter(x => /[ěščřžýůďťň]/i.test(x.replaceAll('Zboží.cz', '').replaceAll('Kč', ''))), []);
+  assert.deepEqual(fs.readFileSync('public/app.js', 'utf8').match(/(?:=|\() '[^'\n]*\$\{t.*/g) ?? [], [], 'překlad v obyčejných uvozovkách se nevyhodnotí');
 });
 test('hlášky serveru mají překlad', async () => {
   const { HLASKY, VETY } = await nactiSlovnik(), chybi = [];

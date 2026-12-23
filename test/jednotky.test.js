@@ -11,6 +11,13 @@ import { jeVnitrni, robotsZakazuje, overUrl } from '../server/stahni.js';
 const N = 1e12, h = (...p) => p.map(([d, c]) => [N - d * DEN, c]);
 const druh = (...p) => analyza(h(...p), { now: N }).druh;
 
+test('vývoj ceny: omyly vynecháme, cenu platnou i dnes ne', async () => {
+  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-t-')); process.env.DATA_DIR ??= DATA;
+  const { zTrendu } = await import('../server/katalog.js'), den = i => 1.7e9 + i * 86400;
+  const body = [900, 900, 200, 200, 200].map((c, i) => ({ date: den(i), minPriceHa: c * 100, medianPriceHa: 90000 }));
+  assert.deepEqual(zTrendu({ pricePoints: body }).body.map(x => x[1]), [900, 900]);
+  assert.deepEqual(zTrendu({ pricePoints: body }, 200).body.map(x => x[1]), [900, 900, 200, 200, 200]);
+});
 test('skutečná sleva proti 30dennímu minimu', () => {
   const a = analyza(h([60, 1000], [0, 800]), { now: N });
   assert.equal(a.druh, 'skutecna'); assert.equal(a.pokles, 20);

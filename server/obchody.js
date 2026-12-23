@@ -19,7 +19,7 @@ const domena = h => h.toLowerCase().replace(/^www\./, '');
 // Velké obchody, které v názvu na Zboží.cz doménu nemají
 const ZNAME = { planeo: 'planeo.cz', datart: 'datart.cz', comfor: 'comfor.cz', sportisimo: 'sportisimo.cz', megapixel: 'megapixel.cz', fotolab: 'fotolab.cz', 'dr.max lékárna': 'drmax.cz', 'benu lékárna': 'benu.cz', 'fotoškoda': 'fotoskoda.cz', queens: 'queens.cz', 't-mobile': 't-mobile.cz', 'husky cz': 'huskycz.cz', naboso: 'naboso.cz' };
 // Tyhle obchody roboty nepouštějí, takže adresu jejich hledání zjistit neumíme; pro člověka funguje
-const HLEDANI = { 'alza.cz': 'https://www.alza.cz/search.htm?exps=%DOTAZ%', 'mironet.cz': 'https://www.mironet.cz/ProductList/showSearch?EXPS=%DOTAZ%', 'smarty.cz': 'https://www.smarty.cz/Vyhledavani?query=%DOTAZ%', 'allegro.cz': 'https://allegro.cz/vyhledavani?string=%DOTAZ%' };
+const HLEDANI = { 'alza.cz': 'https://www.alza.cz/search.htm?exps=%DOTAZ%', 'mironet.cz': 'https://www.mironet.cz/ProductList/showSearch?EXPS=%DOTAZ%', 'smarty.cz': 'https://www.smarty.cz/Vyhledavani?query=%DOTAZ%', 'allegro.cz': 'https://allegro.cz/vyhledavani?string=%DOTAZ%', 'datart.cz': 'https://www.datart.cz/vyhledavani?q=%DOTAZ%', 'lekarna.cz': 'https://www.lekarna.cz/vyhledavani/?query=%DOTAZ%', 'expert.cz': 'https://www.expert.cz/exec/search.aspx?exps=%DOTAZ%' };
 export function domenaZJmena(o) {
   if (ZNAME[o.toLowerCase()]) return ZNAME[o.toLowerCase()];
   const m = /(?:^|[\s(])((?:[\p{L}0-9-]+\.)+(?:cz|com|eu|sk|shop|store|online))(?=[\s/)]|$)/iu.exec(o)?.[1].toLowerCase().replace(/^www\./, '');
@@ -245,7 +245,7 @@ export function odkaz(nabidka) {
   })().finally(() => bezi.delete(klic)));
   return bezi.get(klic);
 }
-const nahradni = (o, n) => o.hledani ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: prvniVysledek(o.web, n.nazev), druh: 'prvni' };
+export const nahradni = (o, n) => o.hledani ? { url: o.hledani.replace('%DOTAZ%', encodeURIComponent(dotaz(n.nazev))), druh: 'hledani' } : { url: prvniVysledek(o.web, n.nazev), druh: 'prvni' };
 
 /** Pro klik: když přesná stránka není hotová do 6 s, pošleme člověka aspoň do hledání v obchodě. */
 export async function odkazHned(nabidka) {
@@ -254,5 +254,5 @@ export async function odkazHned(nabidka) {
   const o = q('SELECT * FROM obchody WHERE klic=?').get(String(nabidka.obchodId ?? nabidka.obchod));
   if (o?.web) return nahradni(o, nabidka).url;
   const d = domenaZJmena(nabidka.obchod);
-  return d ? prvniVysledek('https://' + d, nabidka.nazev) : null;
+  return d ? nahradni({ web: 'https://' + d, hledani: HLEDANI[d] }, nabidka).url : null;
 }

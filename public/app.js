@@ -317,7 +317,7 @@ async function oddeleni(id) {
   const prvni = async () => {
     await obnov();
     if (moje.vysledky || !platne() || !ja) return;
-    $('#stav').textContent = t('Zboží se nepodařilo načíst.'); $('#nalezene').innerHTML = '<button type="button" id="znovu">${t`Zkusit znovu`}</button>';
+    $('#stav').textContent = t('Zboží se nepodařilo načíst.'); $('#nalezene').innerHTML = `<button type="button" id="znovu">${t`Zkusit znovu`}</button>`;
     $('#znovu').onclick = () => { $('#stav').textContent = ''; $('#nalezene').innerHTML = KOSTRY; prvni(); };
   };
   if (moje.vysledky) kresli(); else await prvni();
@@ -501,8 +501,7 @@ async function nastaveni() {
   });
   app.querySelectorAll('[data-jaz]').forEach(b => b.onclick = e => zkus(async () => {
     const j = b.dataset.jaz; if (j === jazyk()) return;
-    try { await nastavJazyk(j); } catch { throw new Error(t('Jazyk se nepodařilo načíst. Zkuste to znovu.')); }
-    ulozJazyk(j); hl.vysledky = null;
+    await prepniJazyk(j);
     if (!UKAZKA) api('PATCH', 'ja', { jazyk: j }).catch(() => {});
     if (location.hash === '#nastaveni') { await nastaveni(); $(`[data-jaz="${j}"]`)?.focus(); }
   }, e.currentTarget));
@@ -524,11 +523,16 @@ async function nastaveni() {
   $('#zrusit').onsubmit = e => { e.preventDefault(); zkus(async () => { await api('DELETE', 'ja', { heslo: $('#z-heslo').value }); ja = null; hlidky = []; location.hash = ''; ukaz(); rekni(t('Účet je zrušený.')); }, e.submitter); };
 }
 
-function vstup(novy = true) {
+async function prepniJazyk(j) {
+  try { await nastavJazyk(j); } catch { throw new Error(t('Jazyk se nepodařilo načíst. Zkuste to znovu.')); }
+  ulozJazyk(j); hl.vysledky = null;
+}
+function vstup(novy = true, mail = '') {
   app.innerHTML = `<div class="zluty cely"><div class="pas vstup"><div><p class="znacka">${ZNAK}HlídačCen</p><h1>${t`Kde to dnes mají nejlevněji?`}</h1><p>${t`Porovná obchody a sleduje ceny zboží, letenek a služeb. Ozve se, až cena skutečně klesne, a ne když obchod jen přeškrtne vyšší číslo.`}</p></div>
-    <form id="vstup"><h2>${novy ? t('Vytvořit účet') : t('Přihlásit se')}</h2><label for="v-mail">${t`E-mail`}</label><input id="v-mail" type="email" autocomplete="email" required><label for="v-heslo">${novy ? t`Heslo (aspoň 8 znaků)` : t`Heslo`}</label><input id="v-heslo" type="password" minlength="${novy ? 8 : 1}" autocomplete="${novy ? 'new' : 'current'}-password" required>
-    <button>${novy ? t('Začít hlídat') : t('Přihlásit se')}</button><button type="button" class="odkaz" id="jinak">${novy ? t('Už mám účet') : t('Vytvořit nový účet')}</button></form></div>${regal(REGAL.slice(0, SADA), false)}</div>`;
-  $('#jinak').onclick = () => vstup(!novy);
+    <form id="vstup"><h2>${novy ? t('Vytvořit účet') : t('Přihlásit se')}</h2><label for="v-mail">${t`E-mail`}</label><input id="v-mail" type="email" autocomplete="email" value="${esc(mail)}" required><label for="v-heslo">${novy ? t`Heslo (aspoň 8 znaků)` : t`Heslo`}</label><input id="v-heslo" type="password" minlength="${novy ? 8 : 1}" autocomplete="${novy ? 'new' : 'current'}-password" required>
+    <button>${novy ? t('Začít hlídat') : t('Přihlásit se')}</button><button type="button" class="odkaz" id="jinak">${novy ? t('Už mám účet') : t('Vytvořit nový účet')}</button><button type="button" class="odkaz jazyky" id="prepni" lang="${jazyk() === 'en' ? 'cs' : 'en'}">${jazyk() === 'en' ? 'Čeština' : 'English'}</button></form></div>${regal(REGAL.slice(0, SADA), false)}</div>`;
+  $('#jinak').onclick = () => { vstup(!novy, $('#v-mail').value); $('#v-mail').focus(); };
+  $('#prepni').onclick = e => zkus(async () => { await prepniJazyk(jazyk() === 'en' ? 'cs' : 'en'); vstup(novy, $('#v-mail').value); $('#prepni').focus(); }, e.currentTarget);
   $('#vstup').onsubmit = e => { e.preventDefault(); zkus(async () => { await api('POST', novy ? 'registrace' : 'prihlaseni', { email: $('#v-mail').value, heslo: $('#v-heslo').value }); await start(); }, e.submitter); };
 }
 
