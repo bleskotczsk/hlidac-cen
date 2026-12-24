@@ -17,11 +17,9 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Hledání, filtry, oddělení, varianty, graf ceny za rok, hlídání a upozornění | Hotové |
 | Účty: heslo a kód z e-mailu, obnova hesla | Hotové. Gmail a Seznam majitel vyzkoušel, Brevo je ověřené jen v testech |
 | Zveřejnění přes Cloudflare Tunnel | Majitel potvrdil, že funguje |
-| Verze 21: oprava načítání cen | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
-| Verze 22: rychlejší fotky a přepínání variant, recenze s výběrem, víc registrací za hodinu | Majitel hlásil, že recenze nefungují a graf se načítá dlouho |
-| Verze 23: recenze u výrobků jen s hvězdičkami, rychlý graf | Majitel poslal snímek, na kterém odkaz „Přečíst recenze“ chybí. Zobrazovala se mu tedy stará stránka |
-| Verze 24: po aktualizaci se nová stránka ukáže hned, číslo verze je v Nastavení | Poslaná jako ZIP, majitel ji zatím nepotvrdil |
-| Verze 25: trojnásobek zboží (276 773 výrobků), stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
+| Verze 21 až 24: oprava načítání cen (MacBook Pro), recenze, rychlejší fotky a graf, nová verze se na webu ukáže hned | Poslané. Majitel po verzi 23 poslal snímek, na kterém odkaz „Přečíst recenze“ chybí: prohlížeč mu ukazoval starou stránku. Verze 24 to řeší, **potvrzené to zatím nemá** |
+| Verze 25: trojnásobek zboží (276 773 výrobků, 1 579 kategorií), stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Vyzkoušená z rozbaleného ZIPu i přechodem z dat verze 24, ale ne na Windows |
+| Tempo dotazů na Zboží.cz | **K rozhodnutí**, viz „Rizika“ |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
 | `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
 
@@ -55,7 +53,8 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | Soubor | K čemu je |
 |---|---|
 | `server/index.js` | HTTP server, API, přihlášení, limity pokusů, hlavičky |
-| `server/katalog.js` | Zboží.cz: hledání, výrobek, ceny karet, obnova kategorií |
+| `server/katalog.js` | Zboží.cz: hledání, výrobek, ceny karet, oddělení, obnova kategorií, plnění ze `zaklad.json` |
+| `server/db.js` | Databáze `hlidac.db` a její úpravy při nové verzi |
 | `server/ctenar.js` | Samostatné vlákno, které čte velký katalog názvů |
 | `server/stahni.js` | Veškeré stahování: fronta, rozestupy, `robots.txt`, zákaz adres vnitřní sítě |
 | `server/kontrola.js` | Plánovač hlídaných cen, každou minutu projde, co je na řadě |
@@ -66,6 +65,8 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/soukromi.js` | Stránka o osobních údajích |
 | `server/zaklad.json` | Výchozích 276 773 výrobků, aby aplikace nezačínala prázdná |
 | `public/app.js` | Celé rozhraní, bez frameworku |
+| `public/oddeleni.js` | Oddělení a zařazení kategorií podle názvu, zboží na regálu |
+| `public/filtr.js` | Filtry a řazení. Sdílí je server i prohlížeč |
 | `public/cena.js` | Pravidla, kdy je sleva skutečná. Sdílí je server i prohlížeč |
 | `public/obrazky.js` | Velikosti fotek a jejich načítání dopředu |
 | `public/en.js` | Anglické překlady |
@@ -93,7 +94,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
    git archive --format=zip -o hlidac-cen.zip HEAD
    ```
 
-5. ZIP rozbalte jinam, spusťte ho a teprve pak pošlete majiteli.
+5. ZIP rozbalte jinam, spusťte ho a teprve pak pošlete majiteli. Po změně katalogu vyzkoušejte i přechod na kopii dat z předchozí verze: účty a historie cen musí zůstat.
 
 ## Na co si dát pozor
 
@@ -101,7 +102,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 - **`POVOLIT_VNITRNI=1` vypíná ochranu sítě.** Pro místní zkušební server je nutné, ale schová chyby v ochraně. Tak prošla chyba verze 20, která doma zablokovala načítání všech nových cen. Změny v `server/stahni.js` proto zkoušejte i bez něj. Příslušný test je „domácí síť jako ve Windows“ v `test/verejne.test.js`.
 - **Obrázkový server Zboží.cz umí jen některé velikosti:** 152, 200, 350, 600 a 1200 bodů. Na jiné (třeba 500 nebo 800) vrátí chybu. Velikost mění `vel()` v `public/obrazky.js`.
 - **Cloudflare může prohlížeči nařídit, ať si skripty a styly nechá hodiny** (volba Browser Cache TTL, výchozí jsou 4 hodiny), i když server posílá `no-cache`. Napodobenina takového nastavení ukázala přesně to, co hlásil majitel. Co má na své doméně skutečně nastavené, ověřeno není.
-  - `soubor()` v `server/index.js` proto připisuje k adresám skriptů a stylů značku verze (`app.js?v=24-…`). Nové skripty volejte zápisem `'./nazev.js'`, jinak ji nedostanou.
+  - `soubor()` v `server/index.js` proto připisuje k adresám skriptů a stylů značku verze (`app.js?v=25-…`). Nové skripty volejte zápisem `'./nazev.js'`, jinak ji nedostanou.
   - API posílá značku v hlavičce `x-web`. Otevřená stránka podle ní pozná novou verzi a při nejbližším přechodu se načte znovu.
 - **Zboží.cz odpovídá i kódem 204** (prázdná odpověď), třeba na recenze výrobku, u kterého jsou jen hvězdičky. `stahni.js` pak vyhodí chybu s `prazdne: true` a volající ji musí ošetřit.
 - **Katalog je velký, nečtěte ho najednou.** Dotaz přes celou tabulku `vyrobky` zdrží celý web, protože SQLite běží v hlavním vlákně. Oddělení se skládají po kategoriích s přestávkami (`slozOddeleni`), hledá se v jednom dlouhém textu (`postavRejstrik`) a počty jsou v mezipaměti (`poctyKategorii`).
@@ -115,6 +116,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 ## Rizika
 
 1. **Zboží.cz.** Aplikace stojí na jejich veřejném rozhraní, ke kterému nemá smlouvu. Mohou ho změnit nebo zavřít. Do dohody je rozumné nechat `REGISTRACE=vypnuta`.
+   - **Limit aplikace je vyšší než tempo, které už odmítli.** Aplikace smí krátce poslat až 4 dotazy za sekundu (`rozestup()` v `server/stahni.js`), sběr zboží ale dostal odmítnutí (429) krátce po zrychlení na 3. Jestli rozhodlo tempo, nebo celkový počet dotazů, nevíme. S víc návštěvníky hrozí hláška „Zboží.cz si řeklo o chvilku klidu“. Zvažte snížení na 2 za sekundu; karty se pak budou plnit pomaleji.
 2. **Registrace.** Se zapnutými e-maily si účet založí kdokoli, kdo zná adresu a potvrdí e-mail. Jestli ji majitel zavřel, není ověřeno.
 3. **Jeden domácí počítač.** Porucha disku znamená ztrátu účtů i historie cen.
 4. **E-maily přes Gmail nebo Seznam** mají denní limit. Registrací projde 100 za hodinu z jedné adresy, celkem 300 za hodinu a 400 za den (`omez('reg…')` v `server/index.js`). Pro víc lidí přejděte na Brevo (`BREVO_KLIC`).
@@ -126,9 +128,26 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 [Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 až 25 v ní nejsou. Recenze v ní být nemohou, potřebují server.
 
-Řádek v `zaklad.json` je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, hodnocení, počet hlasů]`. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné. Pole `oddeleni` (stejně dlouhé jako `kategorie`) říká, kam kategorie patří, když to z jejího názvu nejde poznat; nula znamená „podle názvu“. Každý výrobek je na vlastním řádku a řádky jsou seřazené podle adresy. Server podle toho soubor čte po kouscích, zápis uspořádání nerozbíjejte.
+## Výchozí katalog `server/zaklad.json`
 
-Zboží do verze 25 je ze dvou veřejných zdrojů: z mapy webu Zboží.cz (`sitemap`, názvy kategorií a výrobků) a z dotazu `/api/v1/product/{id}/similar?limit=300`, který k výrobku vrátí nejprodávanější kusy jeho kategorie. Jiný výchozí výrobek dá zčásti jiné zboží, proto se v kategorii ptalo postupně z různých cenových pater. Při 2,5 dotazu za sekundu to šlo bez potíží, při 3 za sekundu odpovědělo Zboží.cz po chvíli kódem 429. Sběr se zastavil, počkal a pokračoval s jedním dotazem za sekundu; rychlejší tempo nezkoušejte. V katalogu je jen zboží s fotkou a cenou, asi pětinu prodává jediný obchod. Vynechané je erotické zboží, tabák, alkohol, zbraně a léky.
+276 773 výrobků v 1 579 kategoriích, sebraných 24. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 8 sekund a databáze má pak asi 110 MB.
+
+**Tvar souboru**
+- Výrobek je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, hodnocení, počet hlasů]`. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné, nula je bez značky.
+- `oddeleni` je stejně dlouhé jako `kategorie` a říká, kam kategorie patří, když to z názvu nejde poznat. Nula znamená „podle názvu“. Opravit špatné zařazení jde tady, bez zásahu do kódu.
+- `vzory` jsou čísla nejprodávanějších výrobků kategorie. Přes ně se obnovují ceny.
+- **Každý výrobek musí být na vlastním řádku a řádky seřazené podle adresy.** Server soubor čte po kouscích a zápis je díky tomu rychlý. Že se soubor změnil, pozná podle velikosti.
+- Orientační ceny („asi“) se ukazují jen týden od data v `cas`, tedy do 31. 12. 2026. Potom karta čeká na skutečnou cenu.
+- Soubor má 42 MB. GitHub varuje od 50 MB a nad 100 MB ho nepřijme, další velké rozšíření proto bude chtít jiný způsob uložení.
+
+**Co v něm je:** jen zboží s fotkou a cenou. 19 % prodává jediný obchod. Vynechané je erotické a intimní zboží, tabák, alkohol, léky, pyrotechnika, střelné zbraně a prostředky k sebeobraně. Lovecké nože, mačety a harpuny v něm jsou.
+
+**Jak se sbíral**
+1. Z mapy webu Zboží.cz (`sitemap`) se vzaly kategorie a u každé pár výrobků.
+2. `/api/v3/product/{adresa}/` řekne číslo výrobku a jeho kategorii.
+3. `/api/v1/product/{číslo}/similar?limit=300` vrátí nejprodávanější kusy téže kategorie, další stránky přes `offset`. Jiný výchozí výrobek dá zčásti jiné zboží.
+
+Velké kategorie už jsou z tohoto zdroje skoro vyčerpané, další zboží je hlavně v kategoriích, které ještě neznáme (při ukončení sběru jich zbývalo k projití asi 2 600). Asi 2,6 dotazu za sekundu šlo čtvrt hodiny bez potíží, po zrychlení na 3 přišlo odmítnutí. Po sedmi minutách klidu sběr dojel s jedním dotazem za sekundu. **Víc než jeden za sekundu už nezkoušejte a při prvním odmítnutí přestaňte.**
 
 ## Nabídnuté a neudělané
 
