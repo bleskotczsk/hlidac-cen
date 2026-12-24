@@ -90,6 +90,7 @@ export const VETY = {
   
   'Jazyk se nepodařilo načíst. Zkuste to znovu.': 'The language could not be loaded. Try again.',
   'Upozornění jsou v prohlížeči zakázaná. Povolte je v nastavení webu.': 'Alerts are blocked in your browser. Allow them in the site settings.', 'Odesláno.': 'Sent.', 'Účet je zrušený.': 'Your account is closed.',
+  'Osobní údaje': 'Privacy', 'Jaké údaje ukládáme': 'What data we store', 'Adresa na internetu': 'Internet address', 'Funguje, dokud běží počítač, na kterém je aplikace spuštěná.': 'It works as long as the computer running the app is on.',
   'Vytvořit účet': 'Create account', 'Přihlásit se': 'Log in', 'Začít hlídat': 'Start watching', 'Už mám účet': 'I already have an account', 'Vytvořit nový účet': 'Create a new account',
   
   'Odkaz (nepovinný)': 'Link (optional)', 'Odkaz': 'Link', 'Název': 'Name', 'Cena přesně tak, jak je na stránce': 'Price exactly as shown on the page', 'Aktuální cena (Kč)': 'Current price (Kč)',
@@ -140,7 +141,8 @@ export const HLASKY = {
   'Podporujeme jen běžné odkazy http a https.': 'Only regular http and https links are supported.', 'Požadavek je příliš velký.': 'The request is too large.',
   'Přihlaste se.': 'Please log in.',
   'Příliš mnoho pokusů. Zkuste to za chvíli.': 'Too many attempts. Try again in a moment.', 'Příliš mnoho přesměrování.': 'Too many redirects.',
-  'Registrace je na tomto serveru vypnutá.': 'Sign-up is disabled on this server.', 'Stránka je příliš velká.': 'The page is too large.', 'Stránka se přestěhovala.': 'The page has moved.', 'Tahle varianta se už neprodává.': 'This variant is no longer sold.', 'Stránka už neexistuje.': 'The page no longer exists.',
+  'Registrace je na tomto serveru vypnutá.': 'Sign-up is disabled on this server.', 'Registrace přes internet tu není možná, správce serveru nenastavil odesílání e-mailů.': 'Signing up over the internet is not possible here because the server admin has not set up email.',
+  'Stránka je příliš velká.': 'The page is too large.', 'Stránka se přestěhovala.': 'The page has moved.', 'Tahle varianta se už neprodává.': 'This variant is no longer sold.', 'Stránka už neexistuje.': 'The page no longer exists.',
   'Takové oddělení nemáme.': 'There is no such department.', 'Tento výrobek teď nikdo nový neprodává.': 'Nobody sells this product new right now.',
   'To nevypadá jako odkaz. Vložte celou adresu včetně https://.': 'That does not look like a link. Paste the full address including https://.', 'Tohle už sledujete.': 'You are already watching this.',
   'Tuhle adresu nelze sledovat.': 'This address cannot be watched.',

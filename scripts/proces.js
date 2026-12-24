@@ -7,12 +7,12 @@ export function pidZNetstatu(text, port) {
   for (const r of text.split(/\r?\n/)) { const m = /^\s*TCP\s+\S+:(\d+)\s+\S+:0\s.*?(\d+)\s*$/i.exec(r); if (m && Number(m[1]) === port && Number(m[2]) > 0) return Number(m[2]); }
   return null;
 }
-/** Vypne Node.js, který poslouchá na daném portu. Jiný program nechá být. Vrací, jestli se to povedlo. */
+/** Vypne Node.js, který poslouchá na daném portu, i s tunelem, který spustil. Jiný program nechá být. Vrací, jestli se to povedlo. */
 export function vypniNaPortu(port) {
   if (process.platform === 'win32') {
     const pid = pidZNetstatu(vypis('netstat', ['-ano']), port);
     if (!pid || pid === process.pid || !/^"node\.exe"/i.test(vypis('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']).trim())) return false;
-    vypis('taskkill', ['/PID', String(pid), '/F']); return true;
+    vypis('taskkill', ['/PID', String(pid), '/T', '/F']); return true;
   }
   const pid = Number(vypis('lsof', ['-t', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN']).split('\n')[0]);
   if (!pid || pid === process.pid || !/node/i.test(vypis('ps', ['-p', String(pid), '-o', 'comm=']))) return false;

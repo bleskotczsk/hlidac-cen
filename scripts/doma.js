@@ -1,11 +1,12 @@
 // Spuštění na domácím počítači dvojklikem: doinstaluje, co chybí, načte nastaveni.txt a otevře prohlížeč.
-// S parametrem „nastaveni“ jen otevře soubor s nastavením.
+// S parametrem „nastaveni“ jen otevře soubor s nastavením, s parametrem „verejne“ aplikaci navíc zveřejní na internetu (tunel.js).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { vypniNaPortu } from './proces.js';
+import { najdiCloudflared, otevriTunel, tokenZ, adresaZ } from './tunel.js';
 
 const [hlavni, vedlejsi] = process.versions.node.split('.').map(Number);
 if (hlavni < 22 || hlavni === 22 && vedlejsi < 13) {
@@ -48,7 +49,14 @@ async function prevezmi() {
     }
   }
 }
-const zalozNastaveni = () => { if (!fs.existsSync(NASTAVENI)) fs.copyFileSync('nastaveni.priklad.txt', NASTAVENI); };
+/** Do nastavení ze starší verze doplní části, které v něm ještě nejsou. Co člověk vyplnil, zůstane. */
+function zalozNastaveni() {
+  const vzor = fs.readFileSync('nastaveni.priklad.txt', 'utf8'); if (!fs.existsSync(NASTAVENI)) { fs.writeFileSync(NASTAVENI, vzor); return; }
+  const je = fs.readFileSync(NASTAVENI, 'utf8'), ma = k => new RegExp(`^[ \\t]*${k}[ \\t]*=`, 'm').test(je);
+  const chybi = vzor.trimEnd().split(/\n\s*\n/).slice(1).map(c => c.split('\n').filter(r => !ma(/^([A-Z_]+)=/.exec(r)?.[1] ?? '-')).join('\n')).filter(c => /^[A-Z_]+=/m.test(c));
+  if (chybi.length) fs.appendFileSync(NASTAVENI, '\n\n' + chybi.join('\n\n') + '\n');
+}
+const VEREJNE = process.argv[2] === 'verejne';
 if (process.argv[2] === 'nastaveni') {
   await prevezmi(); zalozNastaveni();
   console.log(`\nOtevírám ${NASTAVENI}\nPo úpravě soubor uložte, okno HlídačCen zavřete a znovu spusťte.\n`);
@@ -60,15 +68,18 @@ const otevri = url => pust(...WIN ? ['cmd', ['/c', 'start', '', url]] : [MAC ? '
 const kdoBezi = port => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) }).then(async r => (await r.text()).includes('HlídačCen') ? 'my' : 'jiny', e => e.cause?.code === 'ECONNREFUSED' || e.cause?.errors?.every(x => x.code === 'ECONNREFUSED') ? null : 'jiny');
 const cislo = s => Number(/'hc-(\d+)'/.exec(s)?.[1] ?? 0), VERZE = cislo(fs.readFileSync('public/sw.js', 'utf8'));
 let port = Number(process.env.PORT || 3000);
+const jeVerejna = () => fetch(`http://localhost:${port}/api/adresa`, { signal: AbortSignal.timeout(3000) }).then(r => r.json()).then(r => r.verejna ?? null, () => null);
 for (let k; (k = await kdoBezi(port)); port++) if (k === 'my') {
   const jeho = cislo(await fetch(`http://localhost:${port}/sw.js`, { signal: AbortSignal.timeout(3000) }).then(r => r.text(), () => ''));
-  if (jeho >= VERZE) { console.log('\nHlídačCen už běží v jiném okně, jen otevírám prohlížeč.\n'); otevri(`http://localhost:${port}`); process.exit(0); }
-  console.log('\nV jiném okně běží starší verze HlídačCen. Vypínám ji a spouštím novou.');
+  const venku = await jeVerejna();
+  if (jeho >= VERZE && (venku || !VEREJNE)) { console.log(`\nHlídačCen už běží v jiném okně, jen otevírám prohlížeč.\n${venku ? `Na internetu je na adrese ${venku}\n${VEREJNE ? '' : 'Když ji chcete mít zase jen doma, zavřete to druhé okno a spusťte tento soubor znovu.\n'}` : ''}`); otevri(`http://localhost:${port}`); process.exit(0); }
+  console.log(jeho >= VERZE ? '\nHlídačCen už běží jen pro vás. Vypínám ho a spouštím znovu, tentokrát veřejně.' : '\nV jiném okně běží starší verze HlídačCen. Vypínám ji a spouštím novou.');
+  if (venku && !VEREJNE) console.log('Předtím byla aplikace na internetu, teď poběží jen doma. Znovu ji zveřejníte souborem Zverejnit.');
   const spi = ms => new Promise(r => setTimeout(r, ms)); vypniNaPortu(port);
   for (let i = 0; await kdoBezi(port) === 'my'; i++) { if (i === 8) console.log('\nPROSÍM ZAVŘETE STARÉ ČERNÉ OKNO HlídačCen. Nová verze se pak spustí sama.\n'); await spi(500); }
   break;
 }
-process.env.PORT = String(port); process.env.DOMA = '1';
+process.env.PORT = String(port); process.env.DOMA = '1'; if (VEREJNE) process.env.VEREJNE = '1'; else delete process.env.VEREJNE;
 await prevezmi(); zalozNastaveni();
 if (!fs.existsSync('node_modules/web-push') || !fs.existsSync('node_modules/nodemailer')) {
   console.log('První spuštění: stahuji potřebné součásti, chvilku to potrvá.');
@@ -76,9 +87,10 @@ if (!fs.existsSync('node_modules/web-push') || !fs.existsSync('node_modules/node
 }
 
 // Vlastní čtení místo .env: heslo může obsahovat # i uvozovky a Poznámkový blok přidává na začátek neviditelný znak
+const NASTAV = {};
 for (const r of fs.readFileSync(NASTAVENI, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
   const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(r);
-  if (m?.[2]) process.env[m[1]] ??= m[2];
+  if (m?.[2]) { NASTAV[m[1]] = m[2]; process.env[m[1]] ??= m[2]; }
 }
 const NAST_KLIK = MAC ? 'Nastaveni-Mac.command' : 'Nastaveni-Windows.bat';
 const { POSTA_EMAIL: mail, POSTA_HESLO: heslo } = process.env, POSTY = { 'gmail.com': 'smtp.gmail.com', 'googlemail.com': 'smtp.gmail.com', 'seznam.cz': 'smtp.seznam.cz', 'email.cz': 'smtp.seznam.cz', 'post.cz': 'smtp.seznam.cz' };
@@ -97,11 +109,33 @@ if (mail && heslo && !process.env.SMTP_URL && !process.env.BREVO_KLIC) {
 }
 
 const wifi = Object.entries(os.networkInterfaces()).filter(([n]) => !/docker|veth|vbox|virtual|vmware|wsl|hyper|tailscale|utun/i.test(n)).flatMap(([, x]) => x).find(x => x.family === 'IPv4' && !x.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(x.address))?.address;
-process.env.VEREJNA_URL ??= `http://${wifi ?? 'localhost'}:${port}`; // odkazy v e-mailech pak otevře i telefon na domácí síti
+if (VEREJNE && process.env.TUNEL_TOKEN && !tokenZ(process.env.TUNEL_TOKEN)) console.log(`\nPOZOR: TUNEL_TOKEN v nastavení nevypadá jako klíč z Cloudflare (začíná na eyJ), použiju proto dočasnou adresu. Opravíte ho dvojklikem na ${NAST_KLIK}.\n`);
+const token = VEREJNE ? tokenZ(process.env.TUNEL_TOKEN) : null, vlastni = adresaZ(process.env.VEREJNA_URL), domaci = `http://${wifi ?? 'localhost'}:${port}`;
+delete process.env.TUNEL_TOKEN; // klíč k tunelu aplikace nepotřebuje
+if (VEREJNE && token && !vlastni) { console.log(`\nK TUNEL_TOKEN chybí VEREJNA_URL, tedy adresa webu (třeba https://hlidac.example.cz). Doplňte ji dvojklikem na ${NAST_KLIK}.\n`); process.exit(1); }
+// Odkazy v e-mailech pak otevře i telefon na domácí síti. Dočasná veřejná adresa je známá, až se otevře tunel.
+process.env.VEREJNA_URL = VEREJNE ? token ? vlastni : domaci : vlastni && !tokenZ(NASTAV.TUNEL_TOKEN) ? vlastni : domaci;
 
 if (!process.env.SMTP_URL && !process.env.BREVO_KLIC) console.log(`E-maily jsou vypnuté, k přihlášení stačí heslo a obnova hesla nefunguje. Zapnete je dvojklikem na ${NAST_KLIK}.`);
 console.log('Připravuji zboží, při prvním spuštění nové verze to chvilku trvá…');
-const { kolikZbozi } = await import('../server/index.js');
+const { kolikZbozi, nastavAdresu, overAdresu } = await import('../server/index.js');
 for (let i = 0; i < 40 && await kdoBezi(port) !== 'my'; i++) await new Promise(r => setTimeout(r, 250));
 console.log(`\nHlídačCen běží, verze ${VERZE}, na výběr je ${kolikZbozi().toLocaleString('cs')} výrobků.\nToto okno nechte otevřené, zavřením aplikaci vypnete.\n\n  Na tomto počítači:         http://localhost:${port}${wifi ? `\n  V telefonu na stejné Wi-Fi: http://${wifi}:${port}` : ''}\n`);
 otevri(`http://localhost:${port}`);
+
+if (VEREJNE) {
+  const mailJde = !!(process.env.SMTP_URL || process.env.BREVO_KLIC), zavrena = process.env.REGISTRACE === 'vypnuta';
+  console.log('Zveřejňuji na internetu přes Cloudflare…');
+  let program; try { program = await najdiCloudflared(DOM, console.log); } catch (e) { console.log(`\nZveřejnit se nepodařilo: ${e.message}\nDoma aplikace běží dál. Zkontrolujte připojení, okno zavřete a zkuste to znovu.\n`); }
+  let naposledy = null;
+  if (program) otevriTunel({
+    program, port, token, adresa: vlastni, over: overAdresu, rekni: console.log,
+    venku(url, overeno) {
+      nastavAdresu(url); if (url === naposledy) return;
+      console.log(`\n  ${naposledy ? 'Nová adresa na internetu' : 'Na internetu'}:              ${url}\n\n${overeno ? '' : `Adresa ještě neodpovídá, první minuty je to běžné. Zkuste ji za chvíli.${token ? ` Když se nerozběhne, zkontrolujte, že je v Cloudflare u tunelu jako služba http://localhost:${port}` : ''}\n`}${token ? '' : 'Adresa je dočasná: po každém novém spuštění bude jiná. Stálou nastavíte podle SPUSTENI.md, část „Vlastní adresa“.\n'}${
+        zavrena ? 'Registrace je vypnutá, dovnitř se dostane jen ten, kdo už účet má.' : mailJde ? 'Účet si může založit kdokoli, kdo potvrdí svůj e-mail. Vypnete to v nastavení řádkem REGISTRACE=vypnuta.' : `Nové účty z internetu založit nejde, protože nejsou zapnuté e-maily. Zapnete je dvojklikem na ${NAST_KLIK}.`}${
+        !zavrena && !process.env.KONTAKT ? `\nNež adresu dáte ostatním, vyplňte v nastavení PROVOZOVATEL a KONTAKT, ukážou se na stránce ${url}/soukromi.` : ''}\nWeb funguje, jen když je tento počítač zapnutý a nespí. Zavřením okna ho vypnete.\n`);
+      naposledy = url;
+    },
+  });
+}

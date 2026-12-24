@@ -8,3 +8,14 @@ POSTA_HESLO=
 
 Až budete mít svůj účet, napište sem vypnuta. Nikdo další se pak nezaregistruje.
 REGISTRACE=
+
+Kdo aplikaci provozuje a jaký e-mail mu lidé mohou napsat. Vyplňte, než adresu dáte ostatním.
+Obojí uvidí každý návštěvník na stránce Osobní údaje.
+PROVOZOVATEL=
+KONTAKT=
+
+Vlastní adresa na internetu, nepovinná. Postup je v SPUSTENI.md, část Vlastní adresa.
+VEREJNA_URL je adresa webu, třeba https://hlidac.example.cz
+TUNEL_TOKEN je tajný klíč z Cloudflare, nikomu ho neposílejte.
+VEREJNA_URL=
+TUNEL_TOKEN=

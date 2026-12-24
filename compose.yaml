@@ -10,6 +10,8 @@ services:
       BREVO_KLIC: ${BREVO_KLIC:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_OD: ${MAIL_OD:-}
+      PROVOZOVATEL: ${PROVOZOVATEL:-}
+      KONTAKT: ${KONTAKT:-}
     volumes:
       - data:/data
   # Caddy si sám vyřídí a obnovuje certifikát pro HTTPS

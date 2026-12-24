@@ -1,7 +1,8 @@
 # Jak HlídačCen spustit
 
 - **Doma na svém počítači:** zdarma a hned. Ceny se hlídají, jen když je počítač zapnutý.
-- **Na internetu (Railway):** běží pořád a dostanete se k ní odkudkoli.
+- **Z vašeho počítače na internet:** zdarma, dostanete se k ní odkudkoli, ale jen když je počítač zapnutý.
+- **Na serveru (Railway):** běží pořád a dostanete se k ní odkudkoli.
 
 ## Doma na svém počítači
 
@@ -17,13 +18,35 @@
 
 **E-maily z Gmailu nebo Seznamu:** dvakrát klikněte na **Nastaveni-Windows.bat** (na Macu **Nastaveni-Mac.command**), v souboru, který se otevře, vyplňte `POSTA_EMAIL` a `POSTA_HESLO`, uložte ho a aplikaci spusťte znovu. Heslo není to běžné, ale **heslo aplikace**: vytvoříte ho v nastavení účtu Google nebo Seznam a musíte mít zapnuté dvoufázové ověření. Zapne se tím přihlášení kódem, obnova hesla i upozornění e-mailem.
 
-**Mimo domov:** nejjednodušší je [Tailscale](https://tailscale.com), pro osobní použití zdarma. Nainstalujete ho do počítače i telefonu a v počítači spustíte `tailscale serve --bg 3000`. Vypíše adresu s HTTPS, kterou uvidí jen vaše zařízení. Zapište ji do nastavení jako `VEREJNA_URL=https://…` a aplikaci otevírejte už jen přes ni. Přesměrování portu na routeru nepoužívejte, aplikace by byla otevřená celému internetu bez šifrování.
+**Mimo domov:** aplikaci můžete zveřejnit, viz [Z vašeho počítače na internet](#z-vašeho-počítače-na-internet). Když ji chcete jen pro svá zařízení, hodí se [Tailscale](https://tailscale.com), pro osobní použití zdarma. Nainstalujete ho do počítače i telefonu a v počítači spustíte `tailscale serve --bg 3000`. Vypíše adresu s HTTPS, kterou uvidí jen vaše zařízení. Zapište ji do nastavení jako `VEREJNA_URL=https://…` a aplikaci otevírejte už jen přes ni. Přesměrování portu na routeru nepoužívejte, aplikace by byla otevřená celému internetu bez šifrování.
 
 **Data** (účet, historie cen a nastavení) jsou mimo složku aplikace: ve Windows v `%LOCALAPPDATA%\HlidacCen`, na Macu v `~/Library/Application Support/HlidacCen`. Tuto složku zálohujte.
 
 **Nová verze:** nový ZIP rozbalte kamkoli a spusťte. Starší verzi, která ještě běží, si aplikace sama vypne. Účet i nastavení zůstanou. Ze starších verzí, které měly data ve své složce, si je aplikace při prvním spuštění sama zkopíruje a v okně napíše odkud.
 
-## Na internetu
+## Z vašeho počítače na internet
+
+Dvakrát klikněte na **Zverejnit-Windows.bat** (na Macu **Zverejnit-Mac.command**) místo běžného spuštění. Když už aplikace běží, sama se přepne. Napoprvé si stáhne program Cloudflare Tunnel (asi 55 MB) a za chvíli vypíše v okně adresu, která funguje odkudkoli, třeba `https://neco-neco-neco.trycloudflare.com`. Na routeru ani ve firewallu nic nenastavujete, spojení je šifrované a adresa vaší domácnosti zůstane skrytá.
+
+- **Adresa je dočasná.** Po každém spuštění je jiná a Cloudflare ji nabízí jen na zkoušení, bez záruky. Na trvalo si nastavte vlastní adresu, viz níže.
+- **Web běží jen se zapnutým počítačem.** Vypněte uspávání: ve Windows **Nastavení → Systém → Napájení**. Zavřením okna web z internetu zmizí.
+- **Kdo se dostane dovnitř:** jen ten, kdo má účet. Nový účet si z internetu založí jen ten, kdo potvrdí svůj e-mail kódem, takže musíte mít zapnuté e-maily (viz výše). Bez nich jde účet založit jen doma. Další registrace zavřete řádkem `REGISTRACE=vypnuta`.
+- **Zpátky jen domů:** zavřete okno a spusťte **Spustit-Windows.bat**.
+
+### Vlastní adresa
+
+Stálá adresa, třeba `https://hlidac.vasedomena.cz`, potřebuje vlastní doménu. Ta se platí ročně u prodejce domén, Cloudflare je na tohle zdarma. Popisky v Cloudflare se mohou časem trochu lišit.
+
+1. **Doména.** Kupte ji u kteréhokoli prodejce domén.
+2. **Cloudflare.** Na [dash.cloudflare.com](https://dash.cloudflare.com) si založte účet, přidejte doménu a zvolte tarif **Free**. Cloudflare vám ukáže dva názvy serverů (nameservery). Ty zadejte u prodejce domény místo původních. Než se změna projeví, může to trvat i den.
+3. **Tunel.** V Cloudflare otevřete **Networking → Tunnels → Create a tunnel** a tunel pojmenujte. Ukáže se příkaz k instalaci. Nic neinstalujte, příkaz jen zkopírujte, je v něm tajný klíč začínající na `eyJ`.
+4. **Nastavení.** Dvakrát klikněte na **Nastaveni-Windows.bat**, za `TUNEL_TOKEN=` vložte zkopírovaný příkaz (stačí i samotný klíč) a za `VEREJNA_URL=` svou adresu. Soubor uložte. Klíč nikomu neposílejte.
+5. **Kam adresa vede.** V Cloudflare u tunelu otevřete **Routes → Add route → Published application**, vyplňte začátek adresy (`hlidac`), vyberte doménu a jako **Service URL** zadejte `http://localhost:3000`.
+6. **Spuštění.** Dvakrát klikněte na **Zverejnit-Windows.bat**.
+
+Než adresu dáte ostatním, přečtěte si [Než aplikaci otevřete ostatním](#než-aplikaci-otevřete-ostatním).
+
+## Na serveru
 
 Doporučená cesta je **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
 
@@ -94,7 +117,7 @@ Potřebujete server s Dockerem, volné porty 80 a 443 a doménu, která na serve
 DOMENA=hlidac.example.cz
 ```
 
-Do stejného souboru patří i `REGISTRACE`, `BREVO_KLIC`, `SMTP_URL` a `MAIL_OD`. Pak spusťte:
+Do stejného souboru patří i `REGISTRACE`, `BREVO_KLIC`, `SMTP_URL`, `MAIL_OD`, `PROVOZOVATEL` a `KONTAKT`. Pak spusťte:
 
 ```bash
 docker compose up -d --build
@@ -109,5 +132,6 @@ git pull && docker compose up -d --build
 ## Než aplikaci otevřete ostatním
 
 - Domluvte se se Zboží.cz (Seznam) na podmínkách užití dat. Do té doby nechte registraci zavřenou.
-- Doplňte zásady zpracování osobních údajů, aplikace ukládá e-maily uživatelů.
-- Zálohujte disk. Jsou na něm účty, historie cen a klíče pro upozornění.
+- Vyplňte `PROVOZOVATEL` (vaše jméno nebo firma) a `KONTAKT` (e-mail). Ukážou se na stránce `/soukromi`, která popisuje, jaké osobní údaje aplikace ukládá. Text si projděte, za údaje uživatelů odpovídáte vy.
+- Gmail a Seznam mají denní limit odeslaných zpráv. Pro víc než pár desítek lidí použijte službu na rozesílání, třeba Brevo.
+- Zálohujte disk nebo složku s daty. Jsou na něm účty, historie cen a klíče pro upozornění.

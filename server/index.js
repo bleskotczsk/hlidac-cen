@@ -2,15 +2,17 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import net from 'node:net';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
-import { stahni, overUrl, Chyba } from './stahni.js';
+import { stahni, overUrl, Chyba, zapamatujSvou } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
 import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
-import { klicPush, mailZapnuty, posliKod, push, VEREJNA_URL } from './oznam.js';
+import { klicPush, mailZapnuty, posliKod, push, VEREJNA_URL, nastavAdresu } from './oznam.js';
+import { soukromi } from './soukromi.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const scrypt = promisify(crypto.scrypt), gzip = promisify(zlib.gzip), brotli = promisify(zlib.brotliCompress);
@@ -24,13 +26,28 @@ async function hesloSedi(heslo, ulozene) {
   return crypto.timingSafeEqual(Buffer.from(await hash(heslo, ulozene.split(':')[0])), Buffer.from(ulozene));
 }
 
+// --- zveřejnění z domácího počítače: návštěvníci přicházejí tunelem Cloudflare, který běží na stejném počítači
+const DOMA = process.env.DOMA === '1', VEREJNE = DOMA && process.env.VEREJNE === '1';
+const zCloudflare = req => !!(req.headers['cf-connecting-ip'] || req.headers['cf-ray']);
+// Hlavičce s adresou návštěvníka věříme, jen když ji předal program na tomto počítači; zařízení z domácí sítě by si ji mohlo vymyslet
+const tunelem = req => VEREJNE && zCloudflare(req) && /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '');
+const sifrovane = req => VEREJNE ? tunelem(req) : VEREJNA_URL.startsWith('https:');
+let overeni = null;
+/** Zeptá se přes internet sám sebe. Pozná tak, že adresa opravdu vede sem, a zároveň zjistí veřejnou adresu domácí sítě, kterou pak nikomu nepřečte. */
+export async function overAdresu(url) {
+  const klic = overeni = crypto.randomBytes(16).toString('hex');
+  try { return (await (await fetch(`${url}/api/adresa?overeni=${klic}`, { signal: AbortSignal.timeout(15e3), redirect: 'error' })).json()).overeno === true; } catch { return false; }
+}
+export { nastavAdresu };
+
 const pokusy = new Map();
 function omez(klic, max, okno) {
   const t = Date.now(), z = (pokusy.get(klic) ?? []).filter(x => x > t - okno);
   if (z.length >= max) throw new Chyba('Příliš mnoho pokusů. Zkuste to za chvíli.', 429);
   z.push(t); pokusy.set(klic, z);
-  if (pokusy.size > 10000) for (const [k, v] of pokusy) if (v.at(-1) < t - 36e5) pokusy.delete(k);
 }
+// Klíče obsahují IP adresy a e-maily, déle než den je nedržíme
+setInterval(() => { const t = Date.now(); for (const [k, v] of pokusy) if (v.at(-1) < t - (k.includes('-den') ? 864e5 : 36e5)) pokusy.delete(k); }, 6e5).unref();
 
 // --- ověření vstupů
 const castka = (v, povinne = true) => {
@@ -60,13 +77,13 @@ function prihlas(res, req, uzivatel) {
   q('INSERT INTO relace VALUES(?,?,?)').run(sha(t), uzivatel, Date.now() + ROK);
   susenka(res, 'hc', t, ROK);
 }
-const susenka = (res, jmeno, hodnota, doba) => res.appendHeader('set-cookie', `${jmeno}=${hodnota}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${doba / 1000}${VEREJNA_URL.startsWith('https:') ? '; Secure' : ''}`);
+const susenka = (res, jmeno, hodnota, doba) => res.appendHeader('set-cookie', `${jmeno}=${hodnota}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${doba / 1000}${sifrovane(res.req) ? '; Secure' : ''}`);
 const zeSusenky = (req, jmeno) => new RegExp(`(?:^|;\\s*)${jmeno}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
 
 // --- druhý krok přihlášení: kód z e-mailu. Zapne se sám, jakmile server umí posílat poštu.
 const jeDuveryhodne = (req, uzivatel) => { const t = zeSusenky(req, 'hcz'); return !!t && !!q('SELECT 1 FROM zarizeni WHERE token=? AND uzivatel=? AND plati>?').get(sha(t), uzivatel, Date.now()); };
 // Na domácím počítači okno aplikace vidí jen její majitel, tak mu řekneme, co se s kódem stalo
-const doma = t => { if (process.env.DOMA === '1') console.log(t); };
+const doma = t => { if (DOMA && !VEREJNE) console.log(t); };
 // Gmail tečky v adrese nerozlišuje: jan.novak@gmail.com i jannovak@gmail.com je jedna schránka, tedy i jeden účet a jeden limit
 const schranka = e => { const m = /^(.*)@(?:gmail|googlemail)\.com$/.exec(e); return m ? m[1].replaceAll('.', '') + '@gmail.com' : e; };
 const najdiUcet = e => q('SELECT id,email,heslo FROM uzivatele WHERE email=?').get(e) ?? (schranka(e).endsWith('@gmail.com')
@@ -85,8 +102,14 @@ async function dalsiKod({ ucel = 'vstup', email, heslo = null, uzivatel = null, 
 }
 // Railway hlavičku X-Real-IP vždy přepisuje, jinde by si ji mohl návštěvník vymyslet
 const NA_RAILWAY = !!process.env.RAILWAY_PROJECT_ID;
-const ip = req => process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
-  : NA_RAILWAY && req.headers['x-real-ip'] || req.socket.remoteAddress;
+const ip = req => sit(tunelem(req) ? String(req.headers['cf-connecting-ip']) : process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
+  : NA_RAILWAY && req.headers['x-real-ip'] || req.socket.remoteAddress);
+/** Domácnost s IPv6 má adres nepřeberně, limity proto počítáme na celou její síť (první čtyři skupiny). */
+function sit(a) {
+  if (!net.isIPv6(a) || /^::ffff:/i.test(a)) return a;
+  const [z, k] = a.split('%')[0].split('::'), l = z ? z.split(':') : [], p = k ? k.split(':') : [];
+  return (a.includes('::') ? [...l, ...Array(Math.max(0, 8 - l.length - p.length)).fill('0'), ...p] : l).slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(':');
+}
 
 /** Ověří kód a žádost spotřebuje. Účel hlídá, aby kód pro nové heslo nešel použít k přihlášení a naopak. */
 function overKod({ b, req }, ucel) {
@@ -110,13 +133,21 @@ function zalozUcet(email, heslo, jazyk) {
 }
 
 const verejne = {
+  'GET adresa': ({ req, dotaz }) => {
+    const overeno = !!overeni && dotaz.get('overeni') === overeni && tunelem(req);
+    if (overeno) { overeni = null; zapamatujSvou(String(req.headers['cf-connecting-ip'])); }
+    return { verejna: VEREJNE && VEREJNA_URL.startsWith('https:') ? VEREJNA_URL : null, overeno };
+  },
   'POST registrace': async ({ b, req, res }) => {
     if (process.env.REGISTRACE === 'vypnuta') throw new Chyba('Registrace je na tomto serveru vypnutá.', 403);
+    // Z internetu smí účet založit jen ten, kdo potvrdí e-mail
+    if (tunelem(req) && !mailZapnuty) throw new Chyba('Registrace přes internet tu není možná, správce serveru nenastavil odesílání e-mailů.', 403);
     omez('reg:' + ip(req), 10, 36e5);
     const email = platnyMail(b.email), h = await hash(noveHeslo(b.heslo));
     // Účet vznikne, až když člověk kódem potvrdí, že e-mail je jeho
     if (najdiUcet(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
-    if (mailZapnuty) return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) });
+    // Kód jde na adresu, kterou zadal kdokoli. Celkový strop chrání cizí schránky i účet, ze kterého se posílá.
+    if (mailZapnuty) { omez('reg-vse', 60, 36e5); omez('reg-vse-den', 200, 864e5); return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) }); }
     prihlas(res, req, zalozUcet(email, h, jazykZ(b)));
     return { ok: true };
   },
@@ -165,7 +196,7 @@ const verejne = {
 
 const odKud = b => Math.max(0, Math.min(5000, Math.trunc(Number(b.od)) || 0));
 const api = {
-  'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, jazyk: u.jazyk, klicPush, mailZapnuty, neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
+  'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, jazyk: u.jazyk, klicPush, mailZapnuty, adresa: VEREJNE && VEREJNA_URL.startsWith('https:') ? VEREJNA_URL : undefined, neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
   'PATCH ja': ({ u, b }) => { q('UPDATE uzivatele SET mail=?, jazyk=? WHERE id=?').run('mail' in b ? +!!b.mail : u.mail, ['cs', 'en'].includes(b.jazyk) ? b.jazyk : u.jazyk, u.id); return { ok: true }; },
   'DELETE ja': async ({ u, b }) => {
     if (!await hesloSedi(String(b.heslo ?? '').slice(0, 200), u.heslo)) throw new Chyba('Heslo nesedí.', 403);
@@ -331,7 +362,7 @@ async function telo(req) {
   return b;
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 // Texty posíláme zabalené a jen když se změnily; obrázky si prohlížeč den pamatuje
 const zabalene = new Map();
 async function soubor(req, res, cesta) {
@@ -359,6 +390,13 @@ export const server = http.createServer(async (req, res) => {
   res.setHeader('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.sdn.cz; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try {
     const cela = new URL(req.url, 'http://x'), cesta = decodeURIComponent(cela.pathname);
+    // Zapomenutý tunel nesmí zveřejnit aplikaci, kterou člověk spustil jen pro sebe
+    if (DOMA && !VEREJNE && zCloudflare(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Aplikace teď není zveřejněná.'); return; }
+    if (tunelem(req)) {
+      if (req.headers['x-forwarded-proto'] === 'http' && VEREJNA_URL.startsWith('https:')) { res.writeHead(301, { location: VEREJNA_URL + cela.pathname + cela.search }).end(); return; }
+      res.setHeader('strict-transport-security', 'max-age=15552000');
+    }
+    if (cesta === '/soukromi') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }).end(soukromi()); return; }
     if (!cesta.startsWith('/api/')) { await soubor(req, res, cesta); return; }
     const casti = cesta.slice(5).split('/');
     const id = /^\d+$/.test(casti[1] ?? '') ? casti[1] : null;
@@ -387,7 +425,7 @@ export const server = http.createServer(async (req, res) => {
 });
 
 // Doma počkáme, až bude nové zboží přidané, ať ho první otevřená stránka už ukáže
-if (process.env.DOMA === '1' && process.env.KATALOG !== '0') await naplnZaklad().catch(e => console.error('Základní výrobky:', e.message));
+if (DOMA && process.env.KATALOG !== '0') await naplnZaklad().catch(e => console.error('Základní výrobky:', e.message));
 export const kolikZbozi = () => vitrina().oddeleni.reduce((s, o) => s + o.pocet, 0);
 const PORT = Number(process.env.PORT ?? 3000);
 server.listen(PORT, () => console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`));

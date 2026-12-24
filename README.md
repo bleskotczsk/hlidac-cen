@@ -4,7 +4,7 @@ Webová a mobilní aplikace (PWA), která sleduje ceny zboží a služeb a ozve 
 
 ## Spuštění
 
-Na domácím počítači stačí dvakrát kliknout na `Spustit-Windows.bat` nebo `Spustit-Mac.command`, postup je v [SPUSTENI.md](SPUSTENI.md). Potřebujete Node.js 22.13 nebo novější.
+Na domácím počítači stačí dvakrát kliknout na `Spustit-Windows.bat` nebo `Spustit-Mac.command`, postup je v [SPUSTENI.md](SPUSTENI.md). `Zverejnit-Windows.bat` a `Zverejnit-Mac.command` ji navíc zpřístupní z internetu přes Cloudflare Tunnel (`scripts/tunel.js`). Potřebujete Node.js 22.13 nebo novější.
 
 Pro vývoj:
 
@@ -31,8 +31,10 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 | `SMTP_URL`, `MAIL_OD` | Totéž přes vlastní poštovní server, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
 | `INTERVAL_HODIN` | Jak často kontrolovat hlídané ceny. Výchozí jsou 2 hodiny pro zboží ze srovnání a 6 hodin pro odkazy z jiných obchodů. |
 | `REGISTRACE=vypnuta` | Zakáže nové účty. |
+| `PROVOZOVATEL`, `KONTAKT` | Kdo aplikaci provozuje a kam mu napsat. Ukáže se na stránce `/soukromi`, kontakt dostanou i push služby. |
+| `TUNEL_TOKEN` | Jen pro zveřejnění z domácího počítače: klíč ke Cloudflare Tunnel s vlastní adresou ve `VEREJNA_URL`. Bez něj je adresa dočasná. |
 | `ZA_PROXY=1` | Nastavte jen za vlastní reverzní proxy, která doplňuje `X-Forwarded-For`. |
-| `PORT`, `DATA_DIR`, `KONTAKT`, `USER_AGENT` | Port, složka dat, kontakt pro push služby (`mailto:…`), označení robota. |
+| `PORT`, `DATA_DIR`, `USER_AGENT` | Port, složka dat, označení robota. |
 
 ## Přihlášení
 

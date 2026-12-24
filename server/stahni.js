@@ -4,6 +4,7 @@ import https from 'node:https';
 import zlib from 'node:zlib';
 import dns from 'node:dns';
 import net from 'node:net';
+import os from 'node:os';
 
 export const UA = process.env.USER_AGENT || 'HlidacCenBot/1.0';
 const MAX = 12e6;
@@ -20,13 +21,28 @@ export const jeVnitrni = ip => net.isIPv6(ip)
   ? !verejna.check(ip, 'ipv6') || zakazane.check(ip, 'ipv6')
   : zakazane.check(ip, 'ipv4');
 
+// Doma běží aplikace uvnitř domácí sítě. Veřejné adresy téhle sítě (router, ostatní zařízení přes IPv6) proto cizím lidem číst nesmí.
+let domaci = { do: 0, l: null }; const mojeAdresy = new Map();
+export const zapamatujSvou = ip => { if (net.isIP(ip)) { mojeAdresy.delete(ip); mojeAdresy.set(ip, Date.now()); if (mojeAdresy.size > 20) mojeAdresy.delete(mojeAdresy.keys().next().value); domaci.do = 0; } };
+export function jeDomaci(ip) {
+  if (process.env.DOMA !== '1') return false;
+  if (domaci.do < Date.now()) {
+    const l = new net.BlockList(), pridej = (a, p) => { const v6 = net.isIPv6(a); try { l.addSubnet(a, p ?? (v6 ? 64 : 32), v6 ? 'ipv6' : 'ipv4'); } catch { /* neobvyklý zápis adresy */ } };
+    for (const x of Object.values(os.networkInterfaces()).flat()) pridej(x.address, x.family === 'IPv6' ? Math.min(64, Number(x.cidr?.split('/')[1] ?? 64)) : Number(x.cidr?.split('/')[1] ?? 32));
+    for (const a of mojeAdresy.keys()) pridej(a);
+    domaci = { do: Date.now() + 60e3, l };
+  }
+  return domaci.l.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4');
+}
+const zakazana = ip => jeVnitrni(ip) || jeDomaci(ip);
+
 export class Chyba extends Error { constructor(msg, kod = 400) { super(msg); this.kod = kod; } }
 
 // Kontrola probíhá při samotném připojení, takže ji neobejde ani změna DNS mezi kontrolou a stažením
 export function lookup(host, opts, cb) {
   dns.lookup(host, { ...opts, all: true }, (e, adresy) => {
     if (e) return cb(e);
-    if (!vnitrniPovoleny() && adresy.some(a => jeVnitrni(a.address))) return cb(new Chyba('Tuhle adresu nelze sledovat.'));
+    if (!vnitrniPovoleny() && adresy.some(a => zakazana(a.address))) return cb(new Chyba('Tuhle adresu nelze sledovat.'));
     opts.all ? cb(null, adresy) : cb(null, adresy[0].address, adresy[0].family);
   });
 }
@@ -36,7 +52,7 @@ export function overUrl(s) {
   try { u = new URL(s); } catch { throw new Chyba('To nevypadá jako odkaz. Vložte celou adresu včetně https://.'); }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new Chyba('Podporujeme jen běžné odkazy http a https.');
   const ip = u.hostname.replace(/^\[|\]$/g, '');
-  if (!vnitrniPovoleny() && ((net.isIP(ip) && jeVnitrni(ip)) || (u.port && !['80', '443'].includes(u.port)))) throw new Chyba('Tuhle adresu nelze sledovat.');
+  if (!vnitrniPovoleny() && ((net.isIP(ip) && zakazana(ip)) || (u.port && !['80', '443'].includes(u.port)))) throw new Chyba('Tuhle adresu nelze sledovat.');
   u.hash = '';
   for (const k of [...u.searchParams.keys()]) if (/^(utm_|gclid|fbclid|msclkid)/i.test(k)) u.searchParams.delete(k);
   return u;

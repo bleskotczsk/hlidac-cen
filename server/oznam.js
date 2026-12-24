@@ -14,8 +14,14 @@ try { vapid = JSON.parse(fs.readFileSync(soubor, 'utf8')); } catch {
   fs.writeFileSync(soubor, JSON.stringify(vapid), { mode: 0o600 });
 }
 const { RAILWAY_PUBLIC_DOMAIN } = process.env;
-export const VEREJNA_URL = (process.env.VEREJNA_URL || (RAILWAY_PUBLIC_DOMAIN ? `https://${RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000')).replace(/\/$/, '');
-webpush.setVapidDetails(process.env.KONTAKT || (VEREJNA_URL.startsWith('https:') ? VEREJNA_URL : 'mailto:spravce@example.com'), vapid.publicKey, vapid.privateKey);
+export let VEREJNA_URL;
+/** Adresa aplikace do odkazů v e-mailech. Při zveřejnění z domácího počítače se zjistí až za běhu, dočasná se navíc může změnit. */
+export function nastavAdresu(url) {
+  VEREJNA_URL = url.replace(/\/$/, '');
+  const { KONTAKT } = process.env, kontakt = /^[^\s:]+@[^\s@]+$/.test(KONTAKT ?? '') ? 'mailto:' + KONTAKT : KONTAKT;
+  webpush.setVapidDetails(kontakt || (VEREJNA_URL.startsWith('https:') ? VEREJNA_URL : 'mailto:spravce@example.com'), vapid.publicKey, vapid.privateKey);
+}
+nastavAdresu(process.env.VEREJNA_URL || (RAILWAY_PUBLIC_DOMAIN ? `https://${RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000'));
 export const klicPush = vapid.publicKey;
 // Brevo posílá poštu přes HTTPS, takže funguje i u hostitelů, kteří blokují SMTP (Railway Hobby)
 const { SMTP_URL, BREVO_KLIC, MAIL_OD } = process.env, od = /^\s*(.*?)\s*<?([^\s<>]+@[^\s<>]+)>?\s*$/.exec(MAIL_OD ?? '');
