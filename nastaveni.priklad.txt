@@ -1,0 +1,10 @@
+Nastavení HlídačCen pro domácí počítač. Po změně aplikaci zavřete a znovu spusťte.
+
+Přihlašovací kódy a upozornění do e-mailu. Vyplňte svou schránku na Gmailu nebo Seznamu.
+Heslo je „heslo aplikace“ z nastavení Google nebo Seznam účtu, ne to, kterým se běžně přihlašujete.
+Když řádky necháte prázdné, stačí k přihlášení heslo.
+POSTA_EMAIL=
+POSTA_HESLO=
+
+Až budete mít svůj účet, napište sem vypnuta. Nikdo další se pak nezaregistruje.
+REGISTRACE=

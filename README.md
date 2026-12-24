@@ -4,7 +4,9 @@ Webová a mobilní aplikace (PWA), která sleduje ceny zboží a služeb a ozve 
 
 ## Spuštění
 
-Potřebujete Node.js 22.13 nebo novější.
+Na domácím počítači stačí dvakrát kliknout na `Spustit-Windows.bat` nebo `Spustit-Mac.command`, postup je v [SPUSTENI.md](SPUSTENI.md). Potřebujete Node.js 22.13 nebo novější.
+
+Pro vývoj:
 
 ```bash
 npm install

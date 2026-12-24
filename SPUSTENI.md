@@ -1,5 +1,28 @@
 # Jak HlídačCen spustit
 
+- **Doma na svém počítači:** zdarma a hned. Ceny se hlídají, jen když je počítač zapnutý.
+- **Na internetu (Railway):** běží pořád a dostanete se k ní odkudkoli.
+
+## Doma na svém počítači
+
+1. Nainstalujte [Node.js](https://nodejs.org), verzi LTS.
+2. Stáhněte aplikaci (na GitHubu **Code → Download ZIP**) a ZIP **rozbalte** do složky, která se nesynchronizuje s cloudem, třeba `C:\HlidacCen`.
+3. Dvakrát klikněte na **Spustit-Windows.bat**, na Macu na **Spustit-Mac.command**. Aplikace si stáhne potřebné součásti a otevře se v prohlížeči. Okno, které se objeví, nechte otevřené.
+
+- Windows může poprvé varovat před neznámým souborem: **Další informace → Přesto spustit**. Na Macu klikněte na soubor pravým tlačítkem a zvolte **Otevřít**.
+- Když se Windows zeptá na přístup k síti, povolte **soukromé sítě**, jinak se k aplikaci nedostanete z telefonu.
+- Hledání začne fungovat za několik minut, až se stáhne katalog (asi 250 MB místa na disku).
+
+**V telefonu:** adresa pro stejnou Wi-Fi je vypsaná v okně aplikace. Přes ni jde aplikace používat, ale ne nainstalovat ani posílat upozornění do telefonu, na to je potřeba HTTPS. Upozornění vám místo toho může chodit e-mailem.
+
+**E-maily z Gmailu nebo Seznamu:** v souboru `nastaveni.txt` (vznikne při prvním spuštění) vyplňte `POSTA_EMAIL` a `POSTA_HESLO` a aplikaci spusťte znovu. Heslo není to běžné, ale **heslo aplikace**: vytvoříte ho v nastavení účtu Google nebo Seznam a musíte mít zapnuté dvoufázové ověření. Zapne se tím přihlášení kódem, obnova hesla i upozornění e-mailem.
+
+**Mimo domov:** nejjednodušší je [Tailscale](https://tailscale.com), pro osobní použití zdarma. Nainstalujete ho do počítače i telefonu a v počítači spustíte `tailscale serve --bg 3000`. Vypíše adresu s HTTPS, kterou uvidí jen vaše zařízení. Zapište ji do `nastaveni.txt` jako `VEREJNA_URL=https://…` a aplikaci otevírejte už jen přes ni. Přesměrování portu na routeru nepoužívejte, aplikace by byla otevřená celému internetu bez šifrování.
+
+**Data** jsou ve složce `data`. Zálohujte ji a při přechodu na novou verzi ji i s `nastaveni.txt` zkopírujte do nové složky.
+
+## Na internetu
+
 Doporučená cesta je **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
 
 Popisky tlačítek na Railway se mohou časem trochu lišit.
