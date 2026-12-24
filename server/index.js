@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
-import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, vOddeleni, vyvojCeny, podobne, navic, kategoriePro } from './katalog.js';
+import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { recenze } from './recenze.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
@@ -228,6 +228,7 @@ const api = {
     return q(HL + ' ORDER BY h.vytvoreno DESC').all(u.id).map(naVen);
   },
   'GET vitrina': () => vitrina(),
+  'GET kategorie': () => kategorie(),
   'POST oddeleni': ({ u, b }) => {
     omez('hledani:' + u.id, 900, 36e5);
     return vOddeleni(text(b.id, 20), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? '') });
@@ -242,7 +243,7 @@ const api = {
     if (!b.predem) videl(b.slug, b.varianta || null);
     // Odkazy do obchodů připravíme předem, aby po kliknutí byly hned
     if (b.odkazy) for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message));
-    return { ...v, varianty: upresniVarianty(v.slug, v.varianty), url: adresa(v.slug, v.varianta) };
+    return { ...v, odd: jineOddeleni(v.kategorie), varianty: upresniVarianty(v.slug, v.varianty), url: adresa(v.slug, v.varianta) };
   },
   'POST historie': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);

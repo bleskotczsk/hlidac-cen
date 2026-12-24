@@ -22,16 +22,17 @@ export const ODDELENI = [
 ].map(([id, nazev, ton, re]) => ({ id, nazev, ton, re }));
 const pamet = new Map();
 /** Kategorie, u které už oddělení známe ze seznamu: nemusí se podle názvu hledat znovu. */
-export const zaradDo = (kategorie, id) => { if (!pamet.has(kategorie)) { const o = ODDELENI.find(x => x.id === id); if (o) pamet.set(kategorie, o); } };
+export const zaradDo = (kategorie, id) => { const o = ODDELENI.find(x => x.id === id); if (o) pamet.set(kategorie, o); };
 /** Oddělení pro kategorii Zboží.cz, nebo null, když ji nikam neřadíme. Rozhoduje první shoda s výjimkami níže. */
 export function oddeleniPro(kategorie) {
   let o = pamet.get(kategorie);
-  if (o === undefined) {
-    const k = bez(kategorie);
-    o = !k ? null : ODDELENI.find(x => x.id === VYJIMKY.find(([re]) => re.test(k))?.[1]) ?? ODDELENI.find(x => x.re.test(k)) ?? null;
-    if (pamet.size < 5000) pamet.set(kategorie, o);
-  }
+  if (o === undefined) { o = podleNazvu(kategorie); if (pamet.size < 8000) pamet.set(kategorie, o); }
   return o;
+}
+/** Oddělení jen podle slov v názvu kategorie. */
+export function podleNazvu(kategorie) {
+  const k = bez(kategorie);
+  return !k ? null : ODDELENI.find(x => x.id === VYJIMKY.find(([re]) => re.test(k))?.[1]) ?? ODDELENI.find(x => x.re.test(k)) ?? null;
 }
 const VYJIMKY = [
   // slova, která se kryjí s jiným oddělením: tablety do myčky nejsou tablety, elektrické hoblíky nejsou trička

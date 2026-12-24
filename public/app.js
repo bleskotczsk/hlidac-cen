@@ -1,14 +1,16 @@
 import { analyza, verdikt, kc, pct } from './cena.js';
 import { graf, rok } from './graf.js';
 import { obr, dohledejObrazky, zapniObrazky, vel, sada as sadaMala, sadaVelka, predfotka, SIRKA } from './obrazky.js';
-import { ODDELENI, REGAL, oddeleniPro } from './oddeleni.js';
+import { ODDELENI, REGAL, oddeleniPro, zaradDo } from './oddeleni.js';
 import { skupiny, pameti, podleDotazu, nazevVarianty } from './varianty.js';
 import { PRAZDNY, HODNOCENI, OBCHODU, kolik, doAdresy, zAdresy, zDotazu } from './filtr.js';
 import { t, sklon, misto, jazyk, nastavJazyk, ulozJazyk, ulozenyJazyk, preloz, naCesky, tKategorie, tBarva } from './jazyk.js';
 
 const UKAZKA = document.documentElement.dataset.ukazka !== undefined, VERZE = document.documentElement.dataset.verze;
 const { api: zdroj, obrazek, zastarala } = await import(UKAZKA ? './demo.js' : './api.js');
-const api = (...a) => zdroj(...a).catch(e => { e.message = preloz(e.message); throw e; });
+// Kam patří kategorie, poznáme podle názvu. Kde by to nesedělo, pošle oddělení server spolu s výrobkem.
+const zarad = d => { if (d?.odd) zaradDo(d.kategorie ?? d.nazev, d.odd); };
+const api = (...a) => zdroj(...a).then(d => { zarad(d); for (const l of Object.values(d ?? {})) if (Array.isArray(l)) l.forEach(zarad); return d; }, e => { e.message = preloz(e.message); throw e; });
 zapniObrazky(obrazek);
 const $ = (s, v = document) => v?.querySelector(s) ?? null, app = $('#app'), dlg = $('#pridat');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -151,7 +153,7 @@ function prehled() {
       ${hv ? `<a class="hlavni" href="#w-${hv.id}">${fotka(hv, `<i class="stitek">${verdikt(ha, hv.mena)[0]}</i>`)}<span class="popis"><strong>${esc(hv.nazev)}</strong><small>${esc(obchod(hv))}</small><span class="cena velka">${cena(ha.cena, hv.mena)}</span></span><span class="graf" data-velky="${hv.id}"></span></a>` : ''}
       ${vse.length ? `<div class="filtr" role="group" aria-label="${t`Typ položek`}">${[['vse', 'Vše'], ...Object.entries(TYPY).filter(([k]) => vse.some(([w]) => w.typ === k))].map(([k, n]) => `<button data-filtr="${k}">${t(n)} <span>${k === 'vse' ? vse.length : vse.filter(([w]) => w.typ === k).length}</span></button>`).join('')}</div><div class="mriz" id="hlidane"></div>` : ''}</section>
     <section class="pas prechod" id="slev" hidden><div class="nadpis"><div><h2>${t`Tohle opravdu zlevnilo`}</h2><p>${t`Dnešní cena je nižší než nejnižší cena za 30 dní před zlevněním.`}</p></div>${tlBeh()}</div>${rada()}</section>
-    <section class="pas" id="odd" hidden><h2>${t`Vyberte si oddělení`}</h2><div class="oddeleni"></div></section>
+    <section class="pas" id="odd" hidden><div class="nadpis"><h2>${t`Vyberte si oddělení`}</h2>${UKAZKA ? '' : `<a class="vsechno" href="#kategorie">${t`Všechny kategorie`}${ikona('dal')}</a>`}</div><div class="oddeleni"></div></section>
     <section class="pas" id="obl" hidden><div class="nadpis"><div><h2>${t`Tady se porovnávání vyplatí`}</h2><p>${t`Zboží, které prodává nejvíc obchodů.`}</p></div>${tlBeh()}</div><div class="mriz"></div></section>
     <section class="pas" id="nedavne" hidden><h2>${t`Naposledy jste si prohlíželi`}</h2>${rada()}</section>
     <div class="rady" id="rady"></div>
@@ -385,7 +387,7 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
       <div class="zvolene" id="zvolene" hidden></div><div class="mriz" id="nalezene">${m.vysledky ? '' : KOSTRY}</div><button type="button" class="dalsi druhy" id="dalsi" hidden>${t`Zobrazit další`}</button><div id="pod-vypisem"></div></div></main>${paticka()}`;
   napojHledani();
   const okno = $('#filtry'), telo = $('#f-telo'), kats = $('#kategorie');
-  let dotazu = 0, vice = { kategorie: false, znacky: false }, hledam = '', tahne = false;
+  let dotazu = 0, vice = { kategorie: false, znacky: false }, hledam = { kategorie: '', znacky: '' }, tahne = false;
 
   // Na počítači je filtr sloupec vedle výsledků, na mobilu vyjede zespodu jako okno
   const rozvrhni = () => { if (!okno.isConnected) { siroke.removeEventListener('change', rozvrhni); return; } if (okno.matches(':modal')) okno.close(); okno.toggleAttribute('open', siroke.matches); okno.setAttribute('role', siroke.matches ? 'region' : 'dialog'); };
@@ -396,19 +398,20 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
 
   const volba = (skupina, x) => `<label class="volba"><input type="checkbox" data-f="${skupina}" value="${esc(x.nazev)}"${m.filtr[skupina].includes(x.nazev) ? ' checked' : ''}><span>${esc(skupina === 'kategorie' ? tKategorie(x.nazev) : x.nazev)}</span><small>${x.pocet.toLocaleString(misto())}</small></label>`;
   const seznam = (skupina, l, KOLIK) => {
-    const h = skupina === 'znacky' && hledam ? bezDiakritiky(hledam) : '', vse = h ? l.filter(x => bezDiakritiky(x.nazev).includes(h)) : l, zv = m.filtr[skupina];
+    const h = bezDiakritiky(hledam[skupina]), vse = h ? l.filter(x => bezDiakritiky(skupina === 'kategorie' ? tKategorie(x.nazev) : x.nazev).includes(h)) : l, zv = m.filtr[skupina];
     // Zvolené jsou vždy nahoře, ať se nemusí hledat
     const s = [...vse].sort((a, b) => zv.includes(b.nazev) - zv.includes(a.nazev)), videt = vice[skupina] || h || s.length <= KOLIK + 2 ? s.slice(0, 200) : s.slice(0, Math.max(KOLIK, zv.length));
-    return (videt.map(x => volba(skupina, x)).join('') || `<p class="f-nic">${t`Takovou značku tu nemáme.`}</p>`) + (videt.length < s.length && !h ? `<button type="button" class="odkaz" data-vice="${skupina}">${t`Zobrazit dalších ${s.length - videt.length}`}</button>` : '');
+    return (videt.map(x => volba(skupina, x)).join('') || `<p class="f-nic">${skupina === 'kategorie' ? t`Takovou kategorii tu nemáme.` : t`Takovou značku tu nemáme.`}</p>`) + (videt.length < s.length && !h ? `<button type="button" class="odkaz" data-vice="${skupina}">${t`Zobrazit dalších ${s.length - videt.length}`}</button>` : '');
   };
   const prepinac = (f, h, popis, pocet) => `<label class="volba${pocet || m.filtr[f] ? '' : ' nic'}"><input type="checkbox" data-f="${f}" value="${h}"${m.filtr[f] === h || m.filtr[f] === true ? ' checked' : ''}><span>${popis}</span><small>${pocet.toLocaleString(misto())}</small></label>`;
   const skupina = (id, nazev, obsah) => `<details class="fs" data-fs="${id}"${rozbalene.has(id) ? ' open' : ''}><summary>${nazev}<b class="pocet" hidden></b>${ikona('dal')}</summary><div class="fs-telo" id="fs-${id}">${obsah}</div></details>`;
+  const hledejVe = (s, popis) => `<label class="f-hledej">${ikona('lupa')}<input type="search" data-hledej="${s}" placeholder="${popis}" aria-label="${popis}" autocomplete="off"></label><div class="f-seznam"></div>`;
   /** Kostra panelu vznikne jednou se všemi skupinami, pak se mění jen seznamy a čísla, takže posuvník ani psaní nic nepřeruší. */
   const postavFiltry = () => {
     telo.innerHTML = [
       skupina('cena', t`Cena`, `<div class="ceny" aria-hidden="true"></div><div class="tahla"><input type="range" id="c-od" min="0" max="1000" aria-label="${t`Cena od`}"><input type="range" id="c-do" min="0" max="1000" aria-label="${t`Cena do`}"></div><div class="od-do"><label><span>${t`od`}</span><input inputmode="numeric" id="f-od" autocomplete="off" aria-label="${t`Cena od v korunách`}"></label><label><span>${t`do`}</span><input inputmode="numeric" id="f-do" autocomplete="off" aria-label="${t`Cena do v korunách`}"></label></div>`),
-      skupina('nabidka', t`Zlevnění`, ''), skupina('kategorie', t`Kategorie`, ''),
-      skupina('znacky', t`Značka`, `<label class="f-hledej">${ikona('lupa')}<input type="search" id="f-znacka" placeholder="${t`Najít značku`}" aria-label="${t`Najít značku`}" autocomplete="off"></label><div class="f-seznam"></div>`),
+      skupina('nabidka', t`Zlevnění`, ''), skupina('kategorie', t`Kategorie`, hledejVe('kategorie', t`Najít kategorii`)),
+      skupina('znacky', t`Značka`, hledejVe('znacky', t`Najít značku`)),
       skupina('hodnoceni', t`Hodnocení zákazníků`, ''), skupina('obchodu', t`Počet obchodů`, ''),
     ].join('');
   };
@@ -432,10 +435,10 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
     // Skupina, ze které není co vybrat, se schová; po zrušení filtru se zase objeví
     const ma = { cena: o.cena && (o.cena.max > o.cena.min || f.od != null || f.do != null), kategorie: o.kategorie.length > 1 || f.kategorie.length, znacky: o.znacky.length > 1 || f.znacky.length, hodnoceni: o.hodnoceni.at(-1) || f.hodnoceni };
     for (const [id, je] of Object.entries(ma)) $(`[data-fs=${id}]`, telo).hidden = !je;
-    $('.f-hledej', telo).hidden = o.znacky.length <= 10 && !hledam;
+    for (const s of ['kategorie', 'znacky']) $(`#fs-${s} .f-hledej`, telo).hidden = o[s].length <= 10 && !hledam[s];
     kresliCenu();
     $('#fs-nabidka').innerHTML = prepinac('sleva', true, t`Skutečně zlevněné`, o.sleva) + prepinac('minrok', true, t`Nejlevněji za rok`, o.minrok);
-    $('#fs-kategorie').innerHTML = seznam('kategorie', o.kategorie, 7);
+    $('#fs-kategorie .f-seznam').innerHTML = seznam('kategorie', o.kategorie, 7);
     $('#fs-znacky .f-seznam').innerHTML = seznam('znacky', o.znacky, 8);
     $('#fs-hodnoceni').innerHTML = HODNOCENI.map((h, i) => prepinac('hodnoceni', h, `<span class="hv">${ikona('hvezda')}${t`${h} % a víc`}</span>`, o.hodnoceni[i])).join('');
     $('#fs-obchodu').innerHTML = OBCHODU.map((h, i) => prepinac('obchodu', h, t`Aspoň ${sklon(h, 'obchod', 'obchody', 'obchodů')}`, o.obchodu[i])).join('');
@@ -511,7 +514,7 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
       tahne = true; const a = $('#c-od'), b = $('#c-do');
       if (Number(a.value) > Number(b.value) - 20) { if (i === a) a.value = Math.max(0, Number(b.value) - 20); else b.value = Math.min(1000, Number(a.value) + 20); }
       const p = prubeh(m.moznosti.cena); $('#f-od').value = Number(a.value) ? p.naCenu(Number(a.value)) : ''; $('#f-do').value = Number(b.value) < 1000 ? p.naCenu(Number(b.value)) : ''; oznacCenu();
-    } else if (i.id === 'f-znacka') { hledam = i.value.trim(); $('#fs-znacky .f-seznam').innerHTML = seznam('znacky', m.moznosti.znacky, 8); }
+    } else if (i.dataset.hledej) { const s = i.dataset.hledej; hledam[s] = i.value.trim(); $(`#fs-${s} .f-seznam`).innerHTML = seznam(s, m.moznosti[s], s === 'znacky' ? 8 : 7); }
   });
   telo.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('#f-od,#f-do')) e.target.blur(); });
   telo.addEventListener('click', e => { const b = e.target.closest('[data-vice]'); if (b) { const s = b.dataset.vice, i = b.parentElement.querySelectorAll('.volba').length; vice[s] = true; kresliFiltry(); $(`#fs-${s}`).querySelectorAll('.volba input')[i]?.focus({ preventScroll: true }); } });
@@ -597,6 +600,26 @@ async function oddeleni(id) {
   await katalog({ zaklad: '#k-' + id,
     hlava: `<div class="pruh" style="--t:${d.ton}"><div class="pas"><div><nav class="drobky" aria-label="${t`Cesta`}"><a href="#prehled">${t`Domů`}</a><span>${ikona('dal')}${t`Oddělení`}</span></nav><h1>${t(d.nazev)}</h1></div><img src="oddeleni/${id}.webp" alt=""></div></div>`,
     nacti: (filtr, razeni, od) => api('POST', 'oddeleni', { id, filtr, razeni, od }) });
+}
+
+/** Přehled všech kategorií. Dlouhá oddělení ukážou jen největší, zbytek se rozbalí nebo najde. */
+let kategorieVse = null;
+async function kategorie() {
+  const KOLIK = 12, zname = kategorieVse?.cas > Date.now() - 10 * 60e3;
+  app.innerHTML = `${lista('')}<main class="pas vsekat"><nav class="drobky" aria-label="${t`Cesta`}"><a href="#prehled">${t`Domů`}</a></nav><h1>${t`Všechny kategorie`}</h1><p id="vk-kolik" role="status"></p>
+    <label class="f-hledej" for="vk-hledej">${ikona('lupa')}<input type="search" id="vk-hledej" placeholder="${t`Najít kategorii`}" aria-label="${t`Najít kategorii`}" autocomplete="off"></label><div id="vk"><i class="kostra"></i><i class="kostra"></i></div></main>${paticka()}`;
+  napojHledani();
+  if (!zname) try { kategorieVse = { ...await api('GET', 'kategorie'), cas: Date.now() }; } catch (e) { if (kdeJsme() !== '#kategorie') return; if (e.kod === 401) { ja = null; ukaz(); return; } if (!kategorieVse) { $('#vk').innerHTML = `<p class="prazdno">${esc(e.message)}</p>`; return; } }
+  if (kdeJsme() !== '#kategorie' || !$('#vk')) return;
+  const otevrene = new Set(), pole = $('#vk-hledej'), l = kategorieVse.oddeleni.map(o => ({ ...o, d: ODDELENI.find(x => x.id === o.id), k: o.kategorie.map(([nazev, pocet]) => ({ nazev, pocet, jmeno: tKategorie(nazev), hl: ' ' + bezDiakritiky(tKategorie(nazev)) })) }));
+  const celkem = l.reduce((s, o) => s + o.k.length, 0);
+  const kresli = () => {
+    const h = bezDiakritiky(pole.value.trim()), vidim = l.map(o => ({ ...o, v: h ? o.k.filter(x => x.hl.includes(h)) : o.k })).filter(o => o.v.length), n = vidim.reduce((s, o) => s + o.v.length, 0);
+    $('#vk-kolik').textContent = h ? sklon(n, 'kategorie', 'kategorie', 'kategorií') : t`${sklon(celkem, 'kategorie', 'kategorie', 'kategorií')} v ${l.length} odděleních`;
+    $('#vk').innerHTML = vidim.map(o => { const vse = h || otevrene.has(o.id) || o.v.length <= KOLIK + 3; return `<section style="--t:${o.d.ton}"><h2><a href="#k-${o.id}"><img src="oddeleni/${o.id}.webp" alt="" loading="lazy">${t(o.d.nazev)}<small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small></a></h2><ul>${(vse ? o.v : o.v.slice(0, KOLIK)).map(x => `<li><a href="#k-${o.id}${esc(doAdresy({ ...PRAZDNY, kategorie: [x.nazev] }))}">${esc(x.jmeno)}<small>${x.pocet.toLocaleString(misto())}</small></a></li>`).join('')}</ul>${vse ? '' : `<button type="button" class="odkaz" data-vic="${o.id}">${t`Zobrazit dalších ${o.v.length - KOLIK}`}</button>`}</section>`; }).join('') || `<p class="prazdno">${t`Takovou kategorii tu nemáme.`}</p>`;
+  };
+  pole.addEventListener('input', kresli); $('#vk').addEventListener('click', e => { const b = e.target.closest('[data-vic]'); if (!b) return; const s = b.closest('section'); otevrene.add(b.dataset.vic); const i = [...$('#vk').children].indexOf(s); kresli(); $('#vk').children[i].querySelectorAll('li a')[KOLIK]?.focus({ preventScroll: true }); });
+  kresli();
 }
 
 const volby = { doprava: false, pouzite: false, vsechny: false, dni: 400 };
@@ -1053,6 +1076,7 @@ async function ukaz() {
   else if (/^v-[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(h)) await vyrobek(...h.slice(2).split('/'));
   else if (/^k-[a-z]+(\?|$)/.test(h)) await oddeleni(h.slice(2).split('?')[0]);
   else if (/^hledat(\?|$)/.test(h)) await hledani();
+  else if (h === 'kategorie' && !UKAZKA) await stranka(kategorie, 'Kategorie');
   else if (h === 'upozorneni') await stranka(upozorneni, 'Upozornění');
   else if (h === 'nastaveni') await stranka(nastaveni, 'Nastavení');
   else prehled();
@@ -1157,7 +1181,7 @@ document.addEventListener('visibilitychange', async () => {
   const v = ++verze, pred = stavHlidek(), neprectene = ja.neprectene;
   try { await nacti(); } catch { return; }
   if (v !== verze) return;
-  if ((stavHlidek() !== pred || ja.neprectene !== neprectene) && !dlg.open && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) && !/^#(nast|v-|k-|hledat)/.test(location.hash)) ukaz();
+  if ((stavHlidek() !== pred || ja.neprectene !== neprectene) && !dlg.open && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) && !/^#(nast|v-|k-|kategorie|hledat)/.test(location.hash)) ukaz();
   overHlidane();
 });
 if (!UKAZKA && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js' + new URL(import.meta.url).search).catch(() => {});
