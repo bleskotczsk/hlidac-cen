@@ -1,6 +1,7 @@
 // Anglický slovník. VETY: texty aplikace, HLASKY: hlášky serveru a věty z upozornění, KATEGORIE: kategorie Zboží.cz,
 // BARVY: slova v názvech variant, HLEDANI: co lidé píšou do hledání → jak se to jmenuje v českém katalogu.
 export const VETY = {
+  'Vývoj ceny se teď nepodařilo načíst.': 'The price history could not be loaded right now.', 'Recenze se teď nepodařilo načíst.': 'The reviews could not be loaded right now.',
   'Přečíst recenze': 'Read reviews', 'Recenze zákazníků': 'Customer reviews', 'Zobrazit recenze': 'Show reviews', 'Načítáme recenze…': 'Loading reviews…', 'Vybrat podle hvězdiček': 'Filter by stars', 'Vybrat recenze': 'Filter reviews', '{0} z 5 hvězdiček': '{0} out of 5 stars', 'Všechny': 'All', 'S klady': 'With pros', 'Se zápory': 'With cons', 'S fotkami': 'With photos', 'Všechny varianty': 'All variants', 'Varianta': 'Variant', 'Od nejnovějších': 'Newest first', 'Nejpodrobnější': 'Most detailed', 'Od nejlepších': 'Highest rated', 'Od nejhorších': 'Lowest rated', 'Klady': 'Pros', 'Zápory': 'Cons', 'Ověřená recenze': 'Verified review', 'Zvětšit fotku {0}': 'Enlarge photo {0}', 'Fotka od zákazníka': 'Customer photo', 'Zákazníci zatím dali jen hvězdičky, nikdo nic nenapsal.': 'Customers have only left star ratings so far, nobody has written anything.', 'Takovou recenzi nikdo nenapsal. Zkuste jiný výběr.': 'Nobody has written a review like that. Try a different filter.', '{0} podle vašeho výběru': '{0} matching your filter', '{0} k přečtení': '{0} to read', 'Další recenze': 'More reviews', 'Vybíráme z {0} nejnovějších.': 'Filtering the latest {0}.', 'Zdroj: Zboží.cz.': 'Source: Zboží.cz.', 'Všechny recenze na Zboží.cz': 'All reviews on Zboží.cz', 'recenze': 'reviews', 'recenzí': 'reviews', 'napsaná recenze': 'written review', 'napsané recenze': 'written reviews', 'napsaných recenzí': 'written reviews',
   'Telefony a tablety': 'Phones and tablets', 'Počítače': 'Computers', 'TV a zvuk': 'TV and audio', 'Hry a konzole': 'Games and consoles', 'Foto a drony': 'Cameras and drones',
   'Hodinky a šperky': 'Watches and jewellery', 'Kuchyň': 'Kitchen', 'Domácnost a úklid': 'Home and cleaning', 'Bydlení a koupelna': 'Living and bathroom', 'Krása a drogerie': 'Beauty and toiletries',
@@ -124,6 +125,7 @@ export const VETY = {
   'Podle zařízení': 'Match device', 'Světlý': 'Light', 'Tmavý': 'Dark',
 };
 export const HLASKY = {
+  'Web neposlal žádná data.': 'The website sent no data.',
   'Recenze k tomuto výrobku nejsou.': 'There are no reviews for this product.',
   'Očekáváme JSON.': 'JSON expected.', 'Mapa webu je prázdná.': 'The sitemap is empty.', 'V mapě webu nejsou výrobky.': 'The sitemap has no products.', 'Něco se pokazilo na serveru.': 'Something went wrong on the server.',
   'Cenu této položky zjišťujeme automaticky.': 'We check the price of this item automatically.',

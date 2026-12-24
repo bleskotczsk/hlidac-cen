@@ -167,9 +167,10 @@ export function ucSe() {
     try {
       // Nejvýš jeden výrobek a jedna kategorie za krok; jen regál se po spuštění načte celý najednou
       for (let x; (x = coObnovit());) { await vyrobek(x.slug, x.varianta, OBNOVA, PREDNOST.pozadi).catch(() => nejde.set(klicV(x.slug, x.varianta), Date.now())); if (!x.regal) break; }
+      await pripravGrafy();
       const kt = dalsiKategorie(); if (kt) { await obnovKategorii(kt.nazev).catch(() => {}); if (kt.hned) znovu = 2e3; }
       if (posledni > Date.now() - 55e3) return;
-      posledni = Date.now(); uklidNabidky();
+      posledni = Date.now(); uklidNabidky(); uklidTrendy();
       do {
         const slug = fronta.shift() ?? q('SELECT slug FROM vyrobky WHERE obchodu>0 AND coalesce(precteno,0)<? ORDER BY precteno IS NOT NULL, obchodu DESC LIMIT 1').get(Date.now() - TYDEN)?.slug;
         if (slug) await vyrobek(slug, null, OBNOVA, PREDNOST.pozadi).then(() => navic(slug, null, PREDNOST.pozadi)).catch(() => q('UPDATE vyrobky SET precteno=? WHERE slug=?').run(Date.now(), slug));
@@ -180,6 +181,18 @@ export function ucSe() {
   krok();
 }
 const nejde = new Map(); let posledni = 0;
+/** Grafy zboží z úvodní stránky, na které se kliká nejčastěji, si načteme dopředu: nejvýš čtyři za krok a znovu až po třech dnech. */
+const grafy = new Map();
+async function pripravGrafy() {
+  const v = vitrina(), stari = Date.now() - 3 * DEN; let n = 0;
+  for (const x of [...REGAL, ...v.slevy, ...v.oblibene]) {
+    const k = klicV(x.slug, x.varianta), m = grafy.get(k) > stari ? null : ulozene(k); if (!m || m.ceka) continue;
+    const id = Number((await m.p).id); grafy.set(k, Date.now());
+    if (!id || q('SELECT cas FROM trendy WHERE id=?').get(id)?.cas > stari) continue;
+    try { await nactiTrend(id, PREDNOST.pozadi); } catch { grafy.delete(k); return; }
+    if (++n >= 4) return;
+  }
+}
 /** Co z viditelného zboží má nejstarší cenu: regál, úvodní stránka a výrobky otevřené v posledním týdnu. */
 function coObnovit() {
   const ted = Date.now(), stare = (k, z) => !(z?.cas > ted - OBNOVA) && !(nejde.get(k) > ted - 36e5);
@@ -344,7 +357,7 @@ export function rozeber(odpoved, slug) {
     id: p.id, slug, galerie: galerie([varianty.find(v => v.normalizedName === p.normalizedNameExt)?.image, ...(p.images ?? []), p.image], nabidky.map(o => o.foto), varianty.some(v => barva(v.displayName)) ? 4 : 8), nazev: nazev.slice(0, 200), kategorie: String(p.category?.displayName ?? ''), obrazek: obrazek(p.image ?? p.images?.[0]),
     varianta: varianty.length ? p.normalizedNameExt || null : null, obchodu: new Set(nabidky.map(o => o.obchodId ?? o.obchod)).size, nabidky,
     od: (nabidky.find(o => !o.pouzite) ?? nabidky[0])?.cena ?? null, // použité kusy cenu na kartě nesnižují
-    varianty: varianty.map(v => ({ kod: v.normalizedName, nazev: String(v.displayName).slice(0, 120), od: haler(v.minPrice), obchodu: v.shopCount, slug: jinySlug(v.url, slug), obrazek: obrazek(v.image) })),
+    varianty: varianty.map(v => ({ id: Number(v.id) || undefined, kod: v.normalizedName, nazev: String(v.displayName).slice(0, 120), od: haler(v.minPrice), obchodu: v.shopCount, slug: jinySlug(v.url, slug), obrazek: obrazek(v.image) })),
     znacka: znacka(p), hodnoceni: p.votes > 0 && p.rating > 0 ? p.rating : null, hlasu: p.votes ?? 0, popis: poVetu(odent(String(p.description ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim(), 900), parametry: parametry(p),
     cas: Date.now(),
   };
@@ -456,12 +469,13 @@ function nacti(k, slug, varianta, prednost = PREDNOST.clovek) {
       // Slevu jsme počítali z jiné ceny: po zdražení ji hned zrušíme a z nové ceny ji spočítáme znovu
       if (pred?.od && pred.od !== r.od && (pred.pokles || pred.minrok)) {
         if (!(r.od < pred.od)) q('UPDATE vyrobky SET pokles=0, minrok=0 WHERE slug=?').run(r.slug);
-        doplnky.delete(k); setTimeout(() => navic(slug, null, PREDNOST.pozadi).catch(() => {}), 1000).unref();
+        setTimeout(() => vyvojCeny(slug, null, PREDNOST.pozadi).catch(() => {}), 1000).unref();
       }
       naDisk(k, r);
     });
     mezipamet.delete(k); mezipamet.set(k, z);
     if (!varianta && r.varianta) mezipamet.set(klicV(slug, r.varianta), z);
+    for (const v of r.varianty) if (v.id) cislaVariant.set(v.slug ? klicV(v.slug) : klicV(slug, v.kod), v.id); while (cislaVariant.size > 2e4) cislaVariant.delete(cislaVariant.keys().next().value);
     while (mezipamet.size > 1500) mezipamet.delete(mezipamet.keys().next().value);
     return r;
   }, e => {
@@ -492,27 +506,54 @@ export async function cenaKarty(slug, varianta, presne = false) {
   } catch (e) { if (!e.pauza) throw e; return { pauza: e.pauza }; }
 }
 
-/** Doplňky stránky výrobku, na které se nemusí čekat: vývoj ceny za rok a podobné zboží. */
-const doplnky = new Map();
-export async function navic(slug, varianta = null, prednost = PREDNOST.clovek) {
-  const r = await vyrobek(slug, varianta, CERSTVE, prednost), k = klicV(slug, varianta), m = doplnky.get(k), poradi = { p: Math.min(prednost, PREDNOST.karta) };
-  if (m && m.cas > Date.now() - 12 * 36e5) return m.p;
-  const p = Promise.all([
-    r.od ? stahniJson(`${ZBOZI}/api/v3/pricetrend/product-v3/${Number(r.id)}`, { monthsBack: 13 }, poradi).then(x => zTrendu(x, r.od)).catch(() => null) : null,
-    stahniJson(`${ZBOZI}/api/v1/product/${Number(r.id)}/similar?limit=24`, undefined, poradi).then(x => zPodobnych(x, r.slug)).catch(() => []),
-  ]).then(([historie, podobne]) => {
-    const vyvoj = historie && r.od ? shrnuti(historie, r.od) : null;
-    transakce(() => {
-      // Co jsme nedávno přečetli přímo, víme přesněji: seznam podobných počítá i použité kusy a kategorii neuvádí
-      for (const x of podobne) ulozZeSeznamu(x, r.kategorie, r.cas);
-      if (vyvoj) q('UPDATE vyrobky SET pokles=?, minrok=? WHERE slug=?').run(vyvoj.pokles, vyvoj.minimum ? 1 : 0, r.slug);
-    });
-    if (!historie && !podobne.length) doplnky.delete(k); // výpadek neukládáme
-    return { historie, podobne };
-  });
-  while (doplnky.size > 1500) doplnky.delete(doplnky.keys().next().value);
-  doplnky.set(k, { p, cas: Date.now() });
+/** Záznamy cen za rok ze Zboží.cz. Ukládáme je na disk: podruhé je graf hned a nové dny se doplní na pozadí, dnešní cenu známe z nabídek. */
+const trendy = new Map(), trendBezi = new Map(), TREND = 12 * 36e5;
+function trend(id, prednost) {
+  let m = trendy.get(id);
+  if (!m) { const z = q('SELECT cas,data FROM trendy WHERE id=?').get(id); if (z) trendy.set(id, m = { cas: z.cas, body: JSON.parse(z.data) }); }
+  if (m?.cas > Date.now() - TREND) return m.body;
+  const p = nactiTrend(id, m ? Math.min(prednost, PREDNOST.karta) : prednost);
+  if (m?.cas > Date.now() - 14 * DEN) { p.catch(() => {}); return m.body; }
   return p;
+}
+function nactiTrend(id, prednost) {
+  const b = trendBezi.get(id); if (b) { b.poradi.p = Math.max(b.poradi.p, prednost); return b.p; }
+  const poradi = { p: prednost }, p = stahniJson(`${ZBOZI}/api/v3/pricetrend/product-v3/${id}`, { monthsBack: 13 }, poradi).catch(e => { if (e.prazdne || e.neni) return null; throw e; }).then(r => {
+    const m = { cas: Date.now(), body: (r?.pricePoints ?? []).map(x => ({ date: x.date, minPriceHa: x.minPriceHa, medianPriceHa: x.medianPriceHa })) };
+    q('INSERT INTO trendy(id,cas,data) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET cas=excluded.cas,data=excluded.data').run(id, m.cas, JSON.stringify(m.body));
+    trendy.delete(id); trendy.set(id, m); while (trendy.size > 1500) trendy.delete(trendy.keys().next().value);
+    return m.body;
+  }).finally(() => trendBezi.delete(id));
+  trendBezi.set(id, { p, poradi }); return p;
+}
+const uklidTrendy = () => q('DELETE FROM trendy WHERE id IN (SELECT id FROM trendy ORDER BY cas DESC LIMIT -1 OFFSET 6000)').run();
+/** Číslo varianty známe už ze seznamu variant, historie pak nemusí čekat na její nabídky. */
+const cislaVariant = new Map();
+/** Vývoj ceny za rok pro graf. Na nic dalšího nečeká. Když historie není, vrátí null. */
+export async function vyvojCeny(slug, varianta = null, prednost = PREDNOST.clovek) {
+  overSlug(slug, varianta);
+  const predem = cislaVariant.get(klicV(slug, varianta)), ceka = predem ? Promise.resolve(trend(predem, prednost)) : null; ceka?.catch(() => {});
+  const r = await vyrobek(slug, varianta, CERSTVE, prednost), id = Number(r.id); if (!r.od || !id) return null;
+  const historie = zTrendu({ pricePoints: await (id === predem ? ceka : trend(id, prednost)) }, r.od);
+  if (historie) { const v = shrnuti(historie, r.od); q('UPDATE vyrobky SET pokles=?, minrok=? WHERE slug=? AND od=?').run(v.pokles, v.minimum ? 1 : 0, r.slug, r.od); }
+  return historie;
+}
+/** Podobné zboží pod výrobkem. Ceny z něj se naučí i karty. */
+const podobna = new Map();
+export async function podobne(slug, varianta = null, prednost = PREDNOST.karta) {
+  const r = await vyrobek(slug, varianta, CERSTVE, prednost), k = klicV(slug, varianta), m = podobna.get(k);
+  if (m && m.cas > Date.now() - TREND) return m.p;
+  const p = stahniJson(`${ZBOZI}/api/v1/product/${Number(r.id)}/similar?limit=24`, undefined, { p: Math.min(prednost, PREDNOST.karta) }).then(x => {
+    const l = zPodobnych(x, r.slug);
+    // Co jsme nedávno přečetli přímo, víme přesněji: seznam podobných počítá i použité kusy a kategorii neuvádí
+    transakce(() => { for (const x of l) ulozZeSeznamu(x, r.kategorie, r.cas); }); return l;
+  }).catch(() => { podobna.delete(k); return []; }); // výpadek neukládáme
+  podobna.set(k, { p, cas: Date.now() }); while (podobna.size > 1500) podobna.delete(podobna.keys().next().value);
+  return p;
+}
+export async function navic(slug, varianta = null, prednost = PREDNOST.clovek) {
+  const [historie, l] = await Promise.all([vyvojCeny(slug, varianta, prednost).catch(() => null), podobne(slug, varianta, prednost)]);
+  return { historie, podobne: l };
 }
 /** Skutečná sleva v procentech a jestli je dnešní cena nejnižší za sledovaný rok. */
 export function shrnuti({ body }, od, now = Date.now()) {

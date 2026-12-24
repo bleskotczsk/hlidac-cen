@@ -73,7 +73,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
   };
   const ro = new ResizeObserver(kresli); ro.observe(box);
   // Čára se nakreslí, až když je graf vidět, a jen jednou
-  if (!maly && window.IntersectionObserver) { const io = new IntersectionObserver(l => { if (!l.at(-1).isIntersecting) return; io.disconnect(); box.classList.add('kresli'); setTimeout(() => box.classList.remove('kresli'), 1700); }); io.observe(box); }
+  if (!maly && window.IntersectionObserver) { const io = new IntersectionObserver(l => { if (!l.at(-1).isIntersecting) return; io.disconnect(); box.classList.add('kresli'); setTimeout(() => box.classList.remove('kresli'), 600); }); io.observe(box); }
 }
 
 const MESIC = { month: 'long', year: 'numeric' }, DATUM = { day: 'numeric', month: 'numeric', year: 'numeric' };

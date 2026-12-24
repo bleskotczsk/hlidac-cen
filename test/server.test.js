@@ -43,6 +43,8 @@ const obchod = http.createServer((q, r) => {
     if (q.url.includes('productVariant=zrusena')) return presun('/vyrobek/s-variantou/?varianta=modra');
     return r.end(JSON.stringify({ product: { ...vyrobekApi.product, normalizedNameExt: 'modra', variants: [{ normalizedName: 'modra', displayName: 'modrá', shopCount: 2, minPrice: 500000 }] } }));
   }
+  if (q.url.startsWith('/api/v3/product/jen-hvezdy/experience/histogram')) return r.end(JSON.stringify({ histogram: [{ stars: 5, count: 1 }], rating: 100 }));
+  if (q.url.startsWith('/api/v3/product/jen-hvezdy/experience')) { r.statusCode = 204; return r.end(); }
   if (q.url.startsWith('/api/v3/product/s-recenzemi/experience/histogram')) return r.end(JSON.stringify({ histogram: [{ stars: 5, count: 7 }, { stars: 1, count: 3 }], rating: 80 }));
   if (q.url.startsWith('/api/v3/product/s-recenzemi/experience')) { dotazuRecenzi++; return r.end(JSON.stringify({ count: 20, experiences: recenzeApi })); }
   if (q.url.startsWith('/api/v3/product/')) return r.end(vypadek ? '<html></html>' : JSON.stringify(vyrobekApi));
@@ -291,6 +293,19 @@ test('recenze: výběr podle hvězdiček, záporů a varianty, bez jmen autorů'
   assert.equal(dotazuRecenzi, 1, 'výběr se Zboží.cz znovu neptá');
   assert.equal((await A('POST', 'recenze', { slug: '../x' })).s, 404); assert.equal((await A('POST', 'recenze', { slug: 'neni' })).s, 404);
   assert.equal((await klient()('POST', 'recenze', { slug: 's-recenzemi' })).s, 401);
+});
+test('recenze: výrobek jen s hvězdičkami není chyba', async () => {
+  const r = await A('POST', 'recenze', { slug: 'jen-hvezdy' });
+  assert.deepEqual([r.s, r.d.napsanych, r.d.recenze, r.d.hvezdy, r.d.hodnoceni], [200, 0, [], [0, 0, 0, 0, 1], 100]);
+});
+test('vývoj ceny: nečeká na podobné zboží, přežije výpadek i restart a neplete si varianty', async () => {
+  const { vyvojCeny } = await import('../server/katalog.js');
+  const r = await A('POST', 'historie', { slug: 'bosch-wan-28' }); assert.equal(r.s, 200); assert.ok(r.d.historie.body.length > 1);
+  assert.equal(r.d.podobne, undefined);
+  assert.ok(JSON.parse(db.prepare('SELECT data FROM trendy WHERE id=7').get().data).length > 1, 'historie je na disku');
+  db.prepare('UPDATE trendy SET cas=? WHERE id=7').run(Date.now() - 864e5 * 2); vypadek = 1;
+  try { assert.deepEqual((await vyvojCeny('bosch-wan-28')).body, r.d.historie.body); } finally { vypadek = 0; }
+  assert.equal((await A('POST', 'historie', { slug: '../x' })).s, 404); assert.equal((await klient()('POST', 'historie', { slug: 'bosch-wan-28' })).s, 401);
 });
 test('přejmenovaný výrobek a zrušená varianta se načtou, hlídka ale cizí cenu nevezme', async () => {
   const { vyrobek, cenaVyrobku } = await import('../server/katalog.js');

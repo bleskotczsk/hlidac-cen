@@ -93,6 +93,10 @@ Hledání jde nejdřív po známém zboží v paměti. Velký katalog se 4 milio
 
 Po kliknutí na barvu nebo paměť se hned změní název, fotka a cena „od“, které už stránka zná. Nabídky obchodů dorazí vzápětí. Variantu, na kterou člověk najede myší, si stránka načte předem, pár dalších potichu na konci fronty. Načtené si pamatuje 5 minut. Když se varianta nenačte, vrátí se ta předchozí.
 
+### Graf vývoje ceny
+
+Graf má vlastní dotaz (`POST /api/historie`) s předností před cenami karet a nečeká na podobné zboží. Záznamy se ukládají do tabulky `trendy`, takže podruhé je graf hned a nové dny se doplní na pozadí. Pro zboží z úvodní stránky se historie připravuje dopředu, nejvýš jednou za tři dny.
+
 ### Recenze
 
 Hodnocení u výrobku jde rozkliknout. Server (`server/recenze.js`) přečte ze Zboží.cz jedním dotazem až tisíc nejnovějších napsaných recenzí, šest hodin si je pamatuje a vybírá z nich sám: podle hvězdiček, kladů, záporů, fotek a varianty, s řazením. Jména autorů se nečtou ani nezobrazují.

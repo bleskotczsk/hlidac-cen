@@ -212,6 +212,7 @@ async function odpoved(url, telo, surove, poradi) {
     if (r.status === 301 || r.status === 308) { let presun; try { presun = JSON.parse(r.telo.toString()).url; } catch { /* bez adresy */ } if (typeof presun === 'string') throw Object.assign(new Chyba('Stránka se přestěhovala.'), { presun }); }
     if (r.status === 404 || r.status === 410) throw Object.assign(new Chyba('Stránka už neexistuje.'), { neni: true });
     if ([401, 403, 429, 503].includes(r.status)) throw new Chyba('Obchod automatické čtení blokuje. Cenu můžete zapisovat ručně.');
+    if (r.status === 204) throw Object.assign(new Chyba('Web neposlal žádná data.'), { prazdne: true });
     if (r.status !== 200) throw new Chyba(`Web vrátil chybu ${r.status}.`);
     return { ...r, url: u.href };
   }

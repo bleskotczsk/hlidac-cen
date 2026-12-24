@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS upozorneni(id INTEGER PRIMARY KEY, uzivatel INTEGER N
 CREATE TABLE IF NOT EXISTS vyrobky(slug TEXT PRIMARY KEY, nazev TEXT NOT NULL, obrazek TEXT, od REAL, obchodu INTEGER NOT NULL DEFAULT 0, hledani TEXT NOT NULL, kategorie TEXT NOT NULL DEFAULT '', cas INTEGER NOT NULL, precteno INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS obchody(klic TEXT PRIMARY KEY, web TEXT, hledani TEXT, cas INTEGER NOT NULL);
 -- Naposledy přečtené nabídky výrobků (zabalené), ať se po spuštění ukážou hned a jen se obnoví. videno = kdy je naposledy otevřel člověk
+CREATE TABLE IF NOT EXISTS trendy(id INTEGER PRIMARY KEY, cas INTEGER NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nabidky(klic TEXT PRIMARY KEY, cas INTEGER NOT NULL, od REAL, obchodu INTEGER, videno INTEGER, data BLOB NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS i_nabidky ON nabidky(cas);
 -- Kategorie a pár jejich výrobků (vzory): přes ně jeden dotaz obnoví ceny až 300 nejprodávanějších kusů kategorie

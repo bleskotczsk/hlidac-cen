@@ -16,7 +16,7 @@ async function nacti(slug) {
   const m = pamet.get(slug); if (m && m.cas > Date.now() - PLATI) return m.p;
   const zaklad = `${ZBOZI}/api/v3/product/${kam(slug)}/experience`, poradi = { p: PREDNOST.clovek };
   const p = Promise.all([
-    stahniJson(`${zaklad}?limit=1000&onlyValidPositiveComments=true&onlyValidNegativeComments=true&onlyValidImages=true`, undefined, poradi),
+    stahniJson(`${zaklad}?limit=1000&onlyValidPositiveComments=true&onlyValidNegativeComments=true&onlyValidImages=true`, undefined, poradi).catch(e => { if (e.prazdne) return null; throw e; }), // jen hvězdičky, nikdo nic nenapsal
     stahniJson(`${zaklad}/histogram`, undefined, poradi).catch(() => null),
   ]).then(([r, h]) => {
     const hvezdy = [0, 0, 0, 0, 0]; for (const x of h?.histogram ?? []) if (x.stars >= 1 && x.stars <= 5) hvezdy[x.stars - 1] = Number(x.count) || 0;

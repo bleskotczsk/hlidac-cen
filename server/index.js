@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
-import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
+import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, vOddeleni, vyvojCeny, podobne, navic, kategoriePro } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { recenze } from './recenze.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
@@ -244,10 +244,17 @@ const api = {
     if (b.odkazy) for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message));
     return { ...v, varianty: upresniVarianty(v.slug, v.varianty), url: adresa(v.slug, v.varianta) };
   },
-  'POST navic': async ({ u, b }) => {
+  'POST historie': async ({ u, b }) => {
+    overSlug(b.slug, b.varianta);
+    omez('historie:' + u.id, 1500, 36e5);
+    return { historie: await vyvojCeny(b.slug, b.varianta || null, b.predem ? PREDNOST.karta : PREDNOST.clovek) };
+  },
+  // Obojí najednou chtějí jen stránky otevřené ještě ze starší verze
+  'POST navic': ({ u, b }) => { overSlug(b.slug, b.varianta); omez('navic:' + u.id, 600, 36e5); return navic(b.slug, b.varianta || null); },
+  'POST podobne': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
     omez('navic:' + u.id, 600, 36e5);
-    const d = await navic(b.slug, b.varianta || null);
+    const d = { podobne: await podobne(b.slug, b.varianta || null) };
     // Výrobek mohla stránka načíst předem. Teprve teď ho člověk opravdu otevřel, tak připravíme i odkazy do obchodů.
     if (b.otevreno) { videl(b.slug, b.varianta || null); vyrobek(b.slug, b.varianta || null).then(v => { for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message)); }).catch(() => {}); }
     return d;
