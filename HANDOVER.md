@@ -1,0 +1,123 @@
+# Předání projektu HlídačCen
+
+Stav k 24. 12. 2026, verze 21. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
+
+## Ve zkratce
+
+HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývoj a upozorní, až cena skutečně klesne. Je to webová aplikace, kterou jde nainstalovat i do telefonu (PWA).
+
+- **Kde běží:** doma na počítači majitele s Windows. Na internet ji zpřístupňuje Cloudflare Tunnel na jeho vlastní doméně.
+- **Majitel není programátor.** Novou verzi dostává jako ZIP a spouští ji dvojklikem. Pokyny mu pište česky, krátce a po krocích.
+- **Kód:** větev `main` tohoto repozitáře, pracuje se přímo v ní.
+
+## Co je hotové a co čeká
+
+| Co | Stav |
+|---|---|
+| Hledání, filtry, oddělení, varianty, graf ceny za rok, hlídání a upozornění | Hotové |
+| Účty: heslo a kód z e-mailu, obnova hesla | Hotové. Gmail a Seznam majitel vyzkoušel, Brevo je ověřené jen v testech |
+| Zveřejnění přes Cloudflare Tunnel | Majitel potvrdil, že funguje |
+| Verze 21: oprava načítání cen | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
+| Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
+| `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
+
+**První krok:** zeptejte se majitele, jestli černé okno píše „verze 21“ a jestli se načte cena MacBooku Pro.
+
+## Spuštění pro vývoj
+
+Potřebujete Node.js 22.13 nebo novější.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+```bash
+npm test
+```
+
+Testů je 78, trvají asi 7 sekund a internet nepotřebují. Automaticky se nikde nespouštějí, pusťte je před každým vydáním.
+
+Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scripts/doma.js`, veřejné přes `node scripts/doma.js verejne`. Aby zkouška nesáhla na skutečná data, nastavte `HLIDAC_SLOZKA` na jinou složku, `PORT` na volný port a `OTEVRIT=0`, ať se neotvírá prohlížeč.
+
+## Kde co je
+
+| Soubor | K čemu je |
+|---|---|
+| `server/index.js` | HTTP server, API, přihlášení, limity pokusů, hlavičky |
+| `server/katalog.js` | Zboží.cz: hledání, výrobek, ceny karet, obnova kategorií |
+| `server/ctenar.js` | Samostatné vlákno, které čte velký katalog názvů |
+| `server/stahni.js` | Veškeré stahování: fronta, rozestupy, `robots.txt`, zákaz adres vnitřní sítě |
+| `server/kontrola.js` | Plánovač hlídaných cen, každou minutu projde, co je na řadě |
+| `server/obchody.js` | Hledá přímou stránku výrobku v obchodě |
+| `server/extract.js` | Čte cenu z libovolné stránky obchodu |
+| `server/oznam.js` | E-maily, push, veřejná adresa aplikace |
+| `server/soukromi.js` | Stránka o osobních údajích |
+| `server/zaklad.json` | Výchozích 90 899 výrobků, aby aplikace nezačínala prázdná |
+| `public/app.js` | Celé rozhraní, bez frameworku |
+| `public/cena.js` | Pravidla, kdy je sleva skutečná. Sdílí je server i prohlížeč |
+| `public/en.js` | Anglické překlady |
+| `scripts/doma.js` | Domácí spuštění dvojklikem |
+| `scripts/tunel.js` | Stažení a hlídání programu `cloudflared` |
+
+Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zboží a historii cen, **je nenahraditelná**. `katalog.db` obsahuje názvy zboží a aplikace si ji umí stáhnout znovu.
+
+## Počítač majitele
+
+- Data a nastavení jsou v `%LOCALAPPDATA%\HlidacCen`, mimo složku aplikace. Nová verze je proto nepřepíše. **Automaticky se nezálohují.**
+- `nastaveni.txt` obsahuje heslo aplikace ke schránce a klíč tunelu. Nechtějte ho poslat a nedávejte ho do repozitáře ani do chatu.
+- `Spustit-Windows.bat` pustí aplikaci jen doma, `Zverejnit-Windows.bat` i na internet, `Nastaveni-Windows.bat` otevře nastavení.
+- Web běží, jen když je počítač zapnutý. Po restartu Windows se aplikace sama nespustí.
+
+## Jak vydat novou verzi
+
+1. V `public/sw.js` zvyšte číslo `hc-21` na další. Je to zároveň číslo verze: podle něj nová verze pozná a vypne starší spuštěnou.
+2. Pusťte `npm test`.
+3. Změny uložte a nahrajte do `main`.
+4. Vytvořte ZIP z uloženého stavu:
+
+   ```bash
+   git archive --format=zip -o hlidac-cen.zip HEAD
+   ```
+
+5. ZIP rozbalte jinam, spusťte ho a teprve pak pošlete majiteli.
+
+## Na co si dát pozor
+
+- **Nezkoušejte zátěž na živém Zboží.cz.** Při zkoušení začalo dotazy odmítat. Aplikace posílá nejvýš 4 dotazy za sekundu (na pozadí 2) a po odmítnutí čeká 1 až 15 minut. Tyto limity neobcházejte. Pro zkoušky použijte místní server a proměnnou `ZBOZI_URL`.
+- **`POVOLIT_VNITRNI=1` vypíná ochranu sítě.** Pro místní zkušební server je nutné, ale schová chyby v ochraně. Tak prošla chyba verze 20, která doma zablokovala načítání všech nových cen. Změny v `server/stahni.js` proto zkoušejte i bez něj. Příslušný test je „domácí síť jako ve Windows“ v `test/verejne.test.js`.
+- **`net.BlockList` míchá IPv4 a IPv6.** Rozsah `::1/64` zachytí i všechny adresy IPv4, to byla příčina téže chyby. Každý druh adres musí mít vlastní seznam.
+- **Hlavičce `CF-Connecting-IP` se věří jen u spojení z tohoto počítače** a jen ve veřejném režimu. Jinak by šlo obejít limity pokusů.
+- **Každý text v rozhraní a každá hláška `new Chyba('…')` potřebuje překlad** v `public/en.js`, jinak neprojde test.
+- **Soubory `.bat`** musí zůstat v ASCII a s konci řádků CRLF.
+- **Když se změní, co se ukládá o lidech,** upravte i text v `server/soukromi.js`.
+- **Obchody, které roboty odmítají** (třeba Alza), se neobcházejí. Cena se u nich zapisuje ručně.
+
+## Rizika
+
+1. **Zboží.cz.** Aplikace stojí na jejich veřejném rozhraní, ke kterému nemá smlouvu. Mohou ho změnit nebo zavřít. Do dohody je rozumné nechat `REGISTRACE=vypnuta`.
+2. **Registrace.** Se zapnutými e-maily si účet založí kdokoli, kdo zná adresu a potvrdí e-mail. Jestli ji majitel zavřel, není ověřeno.
+3. **Jeden domácí počítač.** Porucha disku znamená ztrátu účtů i historie cen.
+4. **E-maily přes Gmail nebo Seznam** mají denní limit. Pro víc lidí přejděte na Brevo (`BREVO_KLIC`).
+
+## Co v repozitáři není
+
+- **Data statické ukázky** (`public/sklad.json`, `karty-*.json` a další, asi 175 MB). Bez nich `npm run ukazka` skončí hláškou. Nasazená aplikace je nepotřebuje.
+- **Jednorázové skripty,** kterými vznikl `server/zaklad.json` a data ukázky, a **místní napodobenina Zboží.cz** pro zkoušky. Byly jen v pracovním prostředí a s ním zaniknou.
+
+[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 a 21 v ní nejsou, týkají se jen aplikace se serverem.
+
+Řádek v `zaklad.json` je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, hodnocení, počet hlasů]`. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné.
+
+## Nabídnuté a neudělané
+
+Majiteli to bylo nabídnuto, zatím si o to neřekl:
+
+- automatické spuštění po přihlášení do Windows,
+- přihlášení přes Google nebo Seznam,
+- nepřetržitý provoz na serveru (Railway, postup je v SPUSTENI.md).
+
+Dál by se hodilo pravidelné zálohování `hlidac.db` a automatické spouštění testů na GitHubu.
