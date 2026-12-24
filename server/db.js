@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS upozorneni(id INTEGER PRIMARY KEY, uzivatel INTEGER N
   cas INTEGER NOT NULL, nadpis TEXT NOT NULL, text TEXT NOT NULL, precteno INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS vyrobky(slug TEXT PRIMARY KEY, nazev TEXT NOT NULL, obrazek TEXT, od REAL, obchodu INTEGER NOT NULL DEFAULT 0, hledani TEXT NOT NULL, kategorie TEXT NOT NULL DEFAULT '', cas INTEGER NOT NULL, precteno INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS obchody(klic TEXT PRIMARY KEY, web TEXT, hledani TEXT, cas INTEGER NOT NULL);
+-- Naposledy přečtené nabídky výrobků (zabalené), ať se po spuštění ukážou hned a jen se obnoví. videno = kdy je naposledy otevřel člověk
+CREATE TABLE IF NOT EXISTS nabidky(klic TEXT PRIMARY KEY, cas INTEGER NOT NULL, od REAL, obchodu INTEGER, videno INTEGER, data BLOB NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS i_nabidky ON nabidky(cas);
+-- Výrobky, které Zboží.cz přejmenovalo
+CREATE TABLE IF NOT EXISTS presuny(slug TEXT PRIMARY KEY, na TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS odkazy(klic TEXT PRIMARY KEY, url TEXT NOT NULL, druh TEXT NOT NULL, cas INTEGER NOT NULL);
 -- Rozdělané přihlášení, registrace nebo obnova hesla (ucel), které čekají na kód z e-mailu. Žádost i kód jsou uložené jen jako otisk.
 CREATE TABLE IF NOT EXISTS kody(zadost TEXT PRIMARY KEY, ucel TEXT NOT NULL, email TEXT NOT NULL, heslo TEXT, uzivatel INTEGER REFERENCES uzivatele ON DELETE CASCADE, jazyk TEXT NOT NULL,

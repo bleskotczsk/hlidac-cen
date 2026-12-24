@@ -9,6 +9,12 @@
     if (localStorage.getItem('hc-jazyk') === 'en') d.lang = 'en';
   } catch { /* bez úložiště */ }
   urci();
+  // Pohyb: data-pohyb = 'ano' nebo 'ne'. Bez vlastní volby platí nastavení zařízení (Windows: Usnadnění, Vizuální efekty, Efekty animací).
+  const klid = matchMedia('(prefers-reduced-motion: reduce)'), POHYB = 'hc-pohyb', volba = () => { try { const v = localStorage.getItem(POHYB); return v === 'ano' || v === 'ne' ? v : ''; } catch { return ''; } };
+  let pohyb = volba();
+  const urciPohyb = () => { d.dataset.pohyb = pohyb || (klid.matches ? 'ne' : 'ano'); };
+  urciPohyb(); klid.addEventListener?.('change', urciPohyb);
+  window.pohyb = { get volba() { return pohyb; }, get zarizeniNechce() { return klid.matches; }, nastav(v) { pohyb = v; try { if (v) localStorage.setItem(POHYB, v); else localStorage.removeItem(POHYB); } catch { /* bez úložiště */ } urciPohyb(); } };
   tma.addEventListener?.('change', urci);
   // Prohlížeč ukázek mění vzhled stránky za běhu; platí, jen když si člověk nevybral sám
   new MutationObserver(urci).observe(d, { attributeFilter: ['data-theme'] });

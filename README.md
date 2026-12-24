@@ -29,7 +29,7 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 | `VEREJNA_URL` | Veřejná adresa, např. `https://hlidac.example.cz`. S HTTPS zapne i zabezpečené cookies. Na Railway se doplní sama. |
 | `BREVO_KLIC`, `MAIL_OD` | Zapne e-maily přes službu Brevo: upozornění i přihlášení kódem. Funguje i tam, kde je SMTP zakázané. `MAIL_OD` je odesílatel, např. `HlídačCen <hlidac@example.cz>`. |
 | `SMTP_URL`, `MAIL_OD` | Totéž přes vlastní poštovní server, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
-| `INTERVAL_HODIN` | Jak často kontrolovat ceny. Výchozí 6. |
+| `INTERVAL_HODIN` | Jak často kontrolovat hlídané ceny. Výchozí jsou 2 hodiny pro zboží ze srovnání a 6 hodin pro odkazy z jiných obchodů. |
 | `REGISTRACE=vypnuta` | Zakáže nové účty. |
 | `ZA_PROXY=1` | Nastavte jen za vlastní reverzní proxy, která doplňuje `X-Forwarded-For`. |
 | `PORT`, `DATA_DIR`, `KONTAKT`, `USER_AGENT` | Port, složka dat, kontakt pro push služby (`mailto:…`), označení robota. |
@@ -83,13 +83,19 @@ Další kategorie se server učí postupně, čte jeden výrobek za minutu. Obec
 
 Robots.txt tyto adresy povoluje, výsledky hledání a prokliky do obchodů ne, proto je aplikace nepoužívá a odkazuje na stránku výrobku. **Než službu otevřete veřejnosti, domluvte se se Zboží.cz (Seznam) na podmínkách užití dat.** Vyhledávání vypnete přes `KATALOG=0`.
 
+## Jak jsou ceny čerstvé
+
+Ceny zboží, které je na obrazovce, si aplikace zjistí sama a po dvou hodinách je znovu ověří. Když se cena mezitím změnila, karta ukáže, o kolik. Na stránce výrobku je vidět, kdy jsme cenu ověřili; dokud je stránka otevřená, nezestárne o víc než čtvrt hodiny, a tlačítko „Ověřit znovu“ ji načte hned. Zboží na úvodní stránce a výrobky otevřené v posledním týdnu obnovuje server na pozadí, nejvýš jeden za 15 sekund. Hlídané zboží kontroluje každé dvě hodiny a také při otevření aplikace.
+
+Naposledy přečtené nabídky jsou zabalené v databázi (tabulka `nabidky`, nejvýš 4 000 výrobků), takže se i po restartu ukážou hned a na pozadí se vymění za dnešní. Ve frontě na Zboží.cz (nejvýš 4 dotazy za sekundu) má otevřený výrobek přednost před kartami a karty před prací na pozadí. Když Zboží.cz výrobek přejmenuje nebo variantu zruší, server dojde k tomu dnešnímu; hlídka ale cenu jiné varianty nikdy nepřevezme.
+
 ## Kdy bylo zboží nejlevnější a nejdražší
 
 Každý výrobek má graf nejnižší ceny za poslední rok s vyznačením, kdy byl nejlevnější, kdy nejdražší a jak si stojí dnes. Zdrojem je Zboží.cz: starší údaje jsou po měsících, poslední tři měsíce po dnech. Dny, kdy cenu zjevně kazilo příslušenství nebo použitý kus, se vynechávají. Štítky „−18 %“ a „nejlevněji za rok“ a sekce „Tohle opravdu zlevnilo“ vycházejí ze stejné historie.
 
 ## Jazyk a vzhled
 
-V Nastavení jde přepnout češtinu a angličtinu a zvolit světlý nebo tmavý vzhled, případně ho nechat podle zařízení. Obojí si pamatuje prohlížeč (`public/vzhled.js` nastaví vzhled dřív, než se stránka vykreslí) a jazyk i účet, takže v něm chodí i upozornění.
+V Nastavení jde přepnout češtinu a angličtinu a zvolit světlý nebo tmavý vzhled, případně ho nechat podle zařízení. Animace se řídí zařízením: kdo je má ve Windows nebo v telefonu vypnuté, tomu se nabídne jejich zapnutí jen pro HlídačCen, a změnit to jde i v Nastavení. Volby si pamatuje prohlížeč (`public/vzhled.js` je nastaví dřív, než se stránka vykreslí), jazyk i účet, takže v něm chodí i upozornění.
 
 Texty se v kódu píšou česky přes `t('…')` nebo t`… ${x} …` a anglické znění je v `public/en.js`. Test `test/jazyk.test.js` hlídá, že žádná věta nechybí. Názvy, popisy a parametry zboží zůstávají česky, tak jak je uvádějí obchody. Anglické hledání („washing machine“) se převádí na české názvy.
 

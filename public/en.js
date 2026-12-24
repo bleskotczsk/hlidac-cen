@@ -114,6 +114,11 @@ export const VETY = {
   'Historie před poklesem je ale kratší než týden.': 'The history before the drop is shorter than a week, though.', 'Vývoj ceny, nyní {0}': 'Price history, now {0}',
   'Nejnižší za 30 dní před zlevněním: {0}': 'Lowest in the 30 days before the discount: {0}', 'Váš cíl: {0}': 'Your target: {0}', '{0} až {1}': '{0} to {1}', 'dnes': 'today', 'Služba': 'Service',
   'Barva': 'Colour', 'Velikost': 'Size', 'Provedení': 'Version', 'Paměť': 'Storage', 'Připojení': 'Connection', 'Základní': 'Standard', 'Ostatní': 'Other', 'Univerzální': 'Universal', 'nejdražší': 'highest',
+  'Proti ceně, kterou jsme tu ukazovali předtím': 'Compared with the price we showed here before', 'Zlevnilo o': 'Price dropped by', 'Zdražilo o': 'Price rose by', 'Zjišťujeme cenu…': 'Checking the price…', 'Ověřujeme dnešní cenu…': 'Checking today’s price…', 'Ověřit znovu': 'Check again',
+  'Cena ověřená {0}': 'Price checked {0}', 'Cenu teď nejde ověřit, tahle je {0}.': 'We can’t check the price right now, this one is from {0}.',
+  'Animace': 'Animations', 'Zapnuté': 'On', 'Vypnuté': 'Off', 'Zapnout animace': 'Turn on animations', 'Nechat vypnuté': 'Keep them off',
+  'V nastavení tohoto zařízení jsou animace vypnuté. Tady si je můžete zapnout jen pro HlídačCen.': 'Animations are turned off in this device’s settings. You can turn them on here just for this app.',
+  'Animace se nehýbou, protože je máte vypnuté v nastavení počítače nebo telefonu.': 'Animations are off because they are turned off in your computer or phone settings.',
   'Podle zařízení': 'Match device', 'Světlý': 'Light', 'Tmavý': 'Dark',
 };
 export const HLASKY = {
@@ -135,7 +140,7 @@ export const HLASKY = {
   'Podporujeme jen běžné odkazy http a https.': 'Only regular http and https links are supported.', 'Požadavek je příliš velký.': 'The request is too large.',
   'Přihlaste se.': 'Please log in.',
   'Příliš mnoho pokusů. Zkuste to za chvíli.': 'Too many attempts. Try again in a moment.', 'Příliš mnoho přesměrování.': 'Too many redirects.',
-  'Registrace je na tomto serveru vypnutá.': 'Sign-up is disabled on this server.', 'Stránka je příliš velká.': 'The page is too large.', 'Stránka už neexistuje.': 'The page no longer exists.',
+  'Registrace je na tomto serveru vypnutá.': 'Sign-up is disabled on this server.', 'Stránka je příliš velká.': 'The page is too large.', 'Stránka se přestěhovala.': 'The page has moved.', 'Tahle varianta se už neprodává.': 'This variant is no longer sold.', 'Stránka už neexistuje.': 'The page no longer exists.',
   'Takové oddělení nemáme.': 'There is no such department.', 'Tento výrobek teď nikdo nový neprodává.': 'Nobody sells this product new right now.',
   'To nevypadá jako odkaz. Vložte celou adresu včetně https://.': 'That does not look like a link. Paste the full address including https://.', 'Tohle už sledujete.': 'You are already watching this.',
   'Tuhle adresu nelze sledovat.': 'This address cannot be watched.',

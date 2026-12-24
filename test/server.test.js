@@ -29,6 +29,13 @@ const obchod = http.createServer((q, r) => {
   if (q.url === '/sitemap/index.xml') return r.end(`<loc>${O}/sitemap/d0000.xml.gz</loc><loc>${O}/sitemap/w0000.xml.gz</loc>`);
   if (q.url === '/sitemap/d0000.xml.gz') return r.end(zlib.gzipSync(['bosch-wan-28', 'bosch-wan-28', 'kryt-pro-bosch-wan-28', 'lego-75192'].map(x => `<loc>${O}/vyrobek/${x}/</loc>`).join('')));
   if (q.url.startsWith('/api/v3/product/neni')) { r.statusCode = 404; return r.end(); }
+  // Přejmenovaný výrobek a zrušená varianta: kód 301 bez hlavičky, nová adresa v těle
+  const presun = u => { r.statusCode = 301; r.end(JSON.stringify({ status: 301, url: u })); };
+  if (q.url.startsWith('/api/v3/product/stare-jmeno/')) return presun('/vyrobek/nove-jmeno/');
+  if (q.url.startsWith('/api/v3/product/s-variantou/')) {
+    if (q.url.includes('productVariant=zrusena')) return presun('/vyrobek/s-variantou/?varianta=modra');
+    return r.end(JSON.stringify({ product: { ...vyrobekApi.product, normalizedNameExt: 'modra', variants: [{ normalizedName: 'modra', displayName: 'modrá', shopCount: 2, minPrice: 500000 }] } }));
+  }
   if (q.url.startsWith('/api/v3/product/')) return r.end(vypadek ? '<html></html>' : JSON.stringify(vyrobekApi));
   if (q.url.startsWith('/api/v3/pricetrend/product-v3/7')) { let t = ''; q.on('data', d => t += d); q.on('end', () => r.end(q.method === 'POST' && JSON.parse(t).monthsBack === 13 && !vypadek ? JSON.stringify(trendApi) : '{}')); return; }
   if (q.url.startsWith('/api/v1/product/7/similar')) return r.end(vypadek ? 'x' : JSON.stringify(podobneApi));
@@ -253,6 +260,60 @@ test('karta drží cenu výchozí varianty a přesně načtené údaje', async (
   await navic('zkouska-karty');
   assert.equal(z('lg-abc').od, 5000, 'seznam podobných nesmí přepsat přečtenou cenu'); assert.equal(z('lg-abc').kat, 'Sušičky');
   nej = puvodni;
+});
+test('přejmenovaný výrobek a zrušená varianta se načtou, hlídka ale cizí cenu nevezme', async () => {
+  const { vyrobek, cenaVyrobku } = await import('../server/katalog.js');
+  const r = await vyrobek('stare-jmeno');
+  assert.deepEqual([r.slug, r.od], ['nove-jmeno', nej]);
+  assert.equal(db.prepare('SELECT na FROM presuny WHERE slug=?').get('stare-jmeno').na, 'nove-jmeno');
+  assert.equal(db.prepare('SELECT od FROM vyrobky WHERE slug=?').get('nove-jmeno').od, nej);
+  const v = await A('POST', 'vyrobek', { slug: 's-variantou', varianta: 'zrusena' });
+  assert.deepEqual([v.s, v.d.varianta, v.d.url], [200, 'modra', O + '/vyrobek/s-variantou/?varianta=modra']);
+  await assert.rejects(cenaVyrobku('s-variantou', 'zrusena'), /neprodává/);
+  assert.equal((await cenaVyrobku('s-variantou', 'modra')).cena, nej);
+});
+test('ceny přežijí restart, starší se ukážou hned a na pozadí se ověří', async () => {
+  const { vyrobek, cenaKarty } = await import('../server/katalog.js'), puvodni = nej, cas = h => Date.now() - h * 36e5;
+  nej = 5100; await vyrobek('trvanlivy');
+  const z = db.prepare('SELECT klic,cas,od,data FROM nabidky WHERE klic LIKE ?').get('%|trvanlivy?');
+  assert.equal(z.od, 5100);
+  // Jako po restartu: záznam je jen na disku, a pět hodin starý
+  const stary = zlib.gzipSync(JSON.stringify({ ...JSON.parse(zlib.gunzipSync(z.data)), slug: 'z-disku', cas: cas(5) })), uloz = db.prepare('INSERT OR REPLACE INTO nabidky(klic,cas,od,obchodu,data) VALUES(?,?,?,?,?)');
+  uloz.run('1|z-disku?', cas(5), 5100, 2, stary); nej = 4900;
+  const hned = await vyrobek('z-disku'); assert.deepEqual([hned.od, hned.stare], [5100, true]);
+  const potom = await vyrobek('z-disku', null, 6e4); assert.deepEqual([potom.od, potom.stare], [4900, undefined]);
+  // Karta s příliš starou cenou se nespokojí a počká na dnešní
+  uloz.run('1|z-disku-karta?', cas(5), 5100, 2, stary);
+  const k = await cenaKarty('z-disku-karta', null); assert.equal(k.od, 4900); assert.ok(k.cas > cas(.01)); assert.deepEqual(Object.keys(k), ['od', 'obchodu', 'cas']);
+  nej = puvodni;
+});
+test('sleva spočítaná ze staré ceny po zdražení zmizí', async () => {
+  const { vyrobek } = await import('../server/katalog.js'), puvodni = nej;
+  nej = 4000; await vyrobek('zdrazi'); db.prepare('UPDATE vyrobky SET pokles=30, minrok=1 WHERE slug=?').run('zdrazi');
+  nej = 5000; await vyrobek('zdrazi', null, 0);
+  assert.deepEqual({ ...db.prepare('SELECT od,pokles,minrok FROM vyrobky WHERE slug=?').get('zdrazi') }, { od: 5000, pokles: 0, minrok: 0 });
+  nej = puvodni;
+});
+test('zrušený výrobek zmizí ze seznamů', async () => {
+  const { vyrobek } = await import('../server/katalog.js');
+  db.prepare("INSERT INTO vyrobky(slug,nazev,od,obchodu,hledani,cas) VALUES('neni-uz','X',100,5,' x',1)").run();
+  await assert.rejects(vyrobek('neni-uz'), /neexistuje/);
+  assert.equal(db.prepare("SELECT obchodu FROM vyrobky WHERE slug='neni-uz'").get().obchodu, 0);
+});
+test('hlídané zboží se při otevření aplikace ověří', async () => {
+  const puvodni = nej; nej = 5000;
+  const w = (await A('POST', 'hlidky', { typ: 'zbozi', slug: 'hlidany-obnov', prah: 5 })).d;
+  db.prepare("UPDATE polozky SET zkontrolovano=? WHERE url LIKE '%hlidany-obnov%'").run(Date.now() - 36e5);
+  db.prepare("UPDATE nabidky SET cas=1").run();
+  const { vyrobek } = await import('../server/katalog.js'); nej = 4700; await vyrobek('hlidany-obnov', null, 0);
+  const l = (await A('POST', 'hlidky/obnov')).d.find(x => x.id === w.id);
+  assert.equal(l.historie.at(-1)[1], 4700); assert.ok(l.zkontrolovano > Date.now() - 1e4);
+  assert.equal((await A('DELETE', 'hlidky/' + w.id)).s, 200); nej = puvodni;
+});
+test('fronta: otevřený výrobek předběhne ceny karet', async () => {
+  const { stahniJson, PREDNOST } = await import('../server/stahni.js'), poradi = [], c = (n, p) => stahniJson(`${O}/api/v3/product/f${n}/`, undefined, { p }).then(() => poradi.push(n));
+  const karty = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => c(n, PREDNOST.karta)); const v = c('X', PREDNOST.clovek);
+  await Promise.all([...karty, v]); assert.ok(poradi.indexOf('X') < 9, poradi.join());
 });
 test('soubory webu: komprese, nezměněné znovu neposíláme', async () => {
   const r = await fetch(Z + '/app.js', { headers: { 'accept-encoding': 'br' } });

@@ -6,7 +6,8 @@ import { oznam } from './oznam.js';
 import { analyza, maUpozornit, kc, pct } from '../public/cena.js';
 
 const HOD = 36e5;
-const INTERVAL = Number(process.env.INTERVAL_HODIN || 6) * HOD;
+// Srovnání čteme z API určeného pro stroje, cizí obchody zatěžujeme méně
+const intervalPro = p => Number(process.env.INTERVAL_HODIN || (p.zdroj === 'srovnani' ? 2 : 6)) * HOD;
 const rozptyl = x => Math.round(x * (0.9 + Math.random() * 0.2));
 
 export async function zjisti(p) {
@@ -61,12 +62,12 @@ async function proved(p) {
     const r = await zjisti(p);
     if (r.mena !== p.mena) throw new Chyba(`Stránka teď ukazuje cenu v jiné měně (${r.mena}).`);
     q('UPDATE polozky SET obrazek=coalesce(?,obrazek), obchod=?, puvodni=?, min30=?, kod=?, sklad=?, zkontrolovano=?, dalsi=?, chyba=NULL, chyb=0 WHERE id=?')
-      .run(r.obrazek ?? null, r.obchod ?? null, r.puvodni, r.min30 ?? null, +!!r.kod, r.sklad == null ? null : +r.sklad, now, now + rozptyl(INTERVAL), p.id);
+      .run(r.obrazek ?? null, r.obchod ?? null, r.puvodni, r.min30 ?? null, +!!r.kod, r.sklad == null ? null : +r.sklad, now, now + rozptyl(intervalPro(p)), p.id);
     await zapisCenu(p.id, r.cena);
   } catch (e) {
     if (!(e instanceof Chyba)) console.error(`Položka ${p.id}:`, e);
     q('UPDATE polozky SET zkontrolovano=?, dalsi=?, chyba=?, chyb=chyb+1 WHERE id=?')
-      .run(now, now + rozptyl(Math.min(INTERVAL * 2 ** Math.min(p.chyb, 4), 72 * HOD)), e instanceof Chyba ? e.message : 'Kontrola selhala.', p.id);
+      .run(now, now + rozptyl(Math.min(intervalPro(p) * 2 ** Math.min(p.chyb, 4), 72 * HOD)), e instanceof Chyba ? e.message : 'Kontrola selhala.', p.id);
   }
 }
 

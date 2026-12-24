@@ -115,17 +115,19 @@ const HOST_ZBOZI = new URL(process.env.ZBOZI_URL || 'https://www.zbozi.cz').host
 const naraz = host => host === HOST_ZBOZI ? 4 : 1;
 const rozestup = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI ? 250 : ROZESTUP;
 const fronty = new Map();
-function poRade(host, prace) {
+/** Přednost dotazu: 2 = člověk otevřel výrobek, 1 = ceny karet na obrazovce, 0 = práce na pozadí. Objekt se dá povýšit i ve frontě. */
+export const PREDNOST = { clovek: 2, karta: 1, pozadi: 0 };
+function poRade(host, prace, poradi) {
   if (fronty.size > 1000) for (const [h, f] of fronty) if (!f.bezi && !f.cekaji.length && f.dalsi < Date.now()) fronty.delete(h);
   let f = fronty.get(host);
   if (!f) fronty.set(host, f = { bezi: 0, dalsi: 0, cekaji: [], casovac: null });
-  return new Promise((ok, ko) => { f.cekaji.push({ prace, ok, ko }); pust(host, f); });
+  return new Promise((ok, ko) => { f.cekaji.push({ prace, ok, ko, poradi }); pust(host, f); });
 }
 function pust(host, f) {
   if (f.casovac || !f.cekaji.length || f.bezi >= naraz(host)) return;
   const cekej = f.dalsi - Date.now();
   if (cekej > 0) { f.casovac = setTimeout(() => { f.casovac = null; pust(host, f); }, cekej); return; }
-  const { prace, ok, ko } = f.cekaji.shift();
+  const naRade = f.cekaji.reduce((n, x, i, l) => (x.poradi?.p ?? 2) > (l[n].poradi?.p ?? 2) ? i : n, 0), [{ prace, ok, ko }] = f.cekaji.splice(naRade, 1);
   f.bezi++; f.dalsi = Date.now() + rozestup(host);
   prace().then(ok, ko).finally(() => { f.bezi--; if (naraz(host) === 1) f.dalsi = Date.now() + rozestup(host); pust(host, f); });
   pust(host, f);
@@ -133,7 +135,7 @@ function pust(host, f) {
 
 export const stahni = async url => dekoduj(await odpoved(url));
 export const stahniStranku = async url => { const r = await odpoved(url); return { html: dekoduj(r), url: r.url }; };
-export const stahniJson = async (url, telo) => { const r = await odpoved(url, telo && JSON.stringify(telo)); try { return JSON.parse(r.telo.toString()); } catch { throw new Chyba('Zdroj teď vrací nečitelná data. Zkuste to za chvíli.', 502); } };
+export const stahniJson = async (url, telo, poradi) => { const r = await odpoved(url, telo && JSON.stringify(telo), false, poradi); try { return JSON.parse(r.telo.toString()); } catch { throw new Chyba('Zdroj teď vrací nečitelná data. Zkuste to za chvíli.', 502); } };
 export const stahniBajty = async url => (await odpoved(url)).telo;
 /** Mapy webů mívají rozbalené desítky megabajtů, proto je rozbalujeme a předáváme po kouscích. */
 export async function* stahniText(url) {
@@ -152,7 +154,7 @@ async function* pres(zdroj, z) {
   yield* z;
 }
 
-async function odpoved(url, telo, surove) {
+async function odpoved(url, telo, surove, poradi) {
   let u = overUrl(url);
   for (let i = 0; i < 6; i++) {
     const r = await poRade(u.host, async () => {
@@ -161,9 +163,11 @@ async function odpoved(url, telo, surove) {
         if (e instanceof Chyba) throw e;
         throw new Chyba(e.name === 'TimeoutError' ? 'Stránka neodpověděla včas.' : 'K webu se nepodařilo připojit.', 502);
       }
-    });
+    }, poradi);
     if (r.status >= 300 && r.status < 400 && r.headers.location) { u = overUrl(new URL(r.headers.location, u).href); continue; }
-    if (r.status === 404 || r.status === 410) throw new Chyba('Stránka už neexistuje.');
+    // API Zboží.cz hlásí přejmenovaný výrobek kódem 301 bez hlavičky, novou adresu píše do těla
+    if (r.status === 301 || r.status === 308) { let presun; try { presun = JSON.parse(r.telo.toString()).url; } catch { /* bez adresy */ } if (typeof presun === 'string') throw Object.assign(new Chyba('Stránka se přestěhovala.'), { presun }); }
+    if (r.status === 404 || r.status === 410) throw Object.assign(new Chyba('Stránka už neexistuje.'), { neni: true });
     if ([401, 403, 429, 503].includes(r.status)) throw new Chyba('Obchod automatické čtení blokuje. Cenu můžete zapisovat ručně.');
     if (r.status !== 200) throw new Chyba(`Web vrátil chybu ${r.status}.`);
     return { ...r, url: u.href };
