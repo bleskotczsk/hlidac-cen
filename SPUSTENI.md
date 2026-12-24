@@ -37,8 +37,8 @@ Dvakrát klikněte na **Zverejnit-Windows.bat** (na Macu **Zverejnit-Mac.command
 
 Stálá adresa, třeba `https://hlidac.vasedomena.cz`, potřebuje vlastní doménu. Ta se platí ročně u prodejce domén, Cloudflare je na tohle zdarma. Popisky v Cloudflare se mohou časem trochu lišit.
 
-1. **Doména.** Kupte ji u kteréhokoli prodejce domén.
-2. **Cloudflare.** Na [dash.cloudflare.com](https://dash.cloudflare.com) si založte účet, přidejte doménu a zvolte tarif **Free**. Cloudflare vám ukáže dva názvy serverů (nameservery). Ty zadejte u prodejce domény místo původních. Než se změna projeví, může to trvat i den.
+1. **Doména.** Kupte ji u kteréhokoli prodejce domén. U prodejce pak **vypněte DNSSEC**, jinak doména po kroku 2 přestane fungovat. Když v administraci takovou volbu nenajdete, napište jeho podpoře.
+2. **Cloudflare.** Na [dash.cloudflare.com](https://dash.cloudflare.com) si založte účet, přidejte doménu (**Domains → Onboard a domain**) a zvolte tarif **Free**. Když už na doméně máte web nebo e-maily, zkontrolujte, že Cloudflare převzal všechny jejich záznamy, hlavně MX pro poštu. Chybějící dopište, jinak přestanou fungovat. Cloudflare vám pak ukáže dva názvy serverů (nameservery). Ty zadejte u prodejce domény místo původních. Než se změna projeví, může to trvat i den.
 3. **Tunel.** V Cloudflare otevřete **Networking → Tunnels → Create a tunnel** a tunel pojmenujte. Ukáže se příkaz k instalaci. Nic neinstalujte, příkaz jen zkopírujte, je v něm tajný klíč začínající na `eyJ`.
 4. **Nastavení.** Dvakrát klikněte na **Nastaveni-Windows.bat**, za `TUNEL_TOKEN=` vložte zkopírovaný příkaz (stačí i samotný klíč) a za `VEREJNA_URL=` svou adresu. Soubor uložte. Klíč nikomu neposílejte.
 5. **Kam adresa vede.** V Cloudflare u tunelu otevřete **Routes → Add route → Published application**, vyplňte začátek adresy (`hlidac`), vyberte doménu a jako **Service URL** zadejte `http://localhost:3000`.
