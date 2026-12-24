@@ -5,7 +5,9 @@ dist
 *.zip
 
 # Data statické ukázky mají stovky megabajtů, aplikace se serverem je nepotřebuje
-public/snimek.json
+public/sklad.json
+public/seznam-*.json
+public/barvy-*.json
 public/vitrina.json
 public/obchody.json
 public/karty-*.json

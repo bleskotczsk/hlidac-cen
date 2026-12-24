@@ -90,6 +90,7 @@ const verejne = {
   },
 };
 
+const odKud = b => Math.max(0, Math.min(5000, Math.trunc(Number(b.od)) || 0));
 const api = {
   'GET ja': ({ u }) => ({ email: u.email, mail: !!u.mail, jazyk: u.jazyk, klicPush, mailZapnuty, neprectene: q('SELECT count(*) n FROM upozorneni WHERE uzivatel=? AND precteno=0').get(u.id).n }),
   'PATCH ja': ({ u, b }) => { q('UPDATE uzivatele SET mail=?, jazyk=? WHERE id=?').run('mail' in b ? +!!b.mail : u.mail, ['cs', 'en'].includes(b.jazyk) ? b.jazyk : u.jazyk, u.id); return { ok: true }; },
@@ -105,18 +106,18 @@ const api = {
   },
   'GET hlidky': ({ u }) => q(HL + ' ORDER BY h.vytvoreno DESC').all(u.id).map(naVen),
   'POST hledani': ({ u, b }) => {
-    omez('hledani:' + u.id, 300, 36e5);
-    return hledej(text(b.dotaz, 200), Math.max(0, Math.min(600, Math.trunc(Number(b.od)) || 0)));
+    omez('hledani:' + u.id, 900, 36e5);
+    return hledej(text(b.dotaz, 200), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? '') });
   },
   'POST naseptavac': ({ u, b }) => {
     omez('naseptavac:' + u.id, 1500, 36e5);
     const d = text(b.dotaz, 80);
-    return d.length < 2 ? { vysledky: [], kategorie: [] } : { vysledky: hledej(d, 0, 6).vysledky, kategorie: kategoriePro(d) };
+    return d.length < 2 ? { vysledky: [], kategorie: [], celkem: 0 } : (({ vysledky, celkem }) => ({ vysledky, celkem, kategorie: kategoriePro(d) }))(hledej(d, { pocet: 6, filtr: b.filtr }));
   },
   'GET vitrina': () => vitrina(),
   'POST oddeleni': ({ u, b }) => {
-    omez('hledani:' + u.id, 300, 36e5);
-    return vOddeleni(text(b.id, 20), { kategorie: b.kategorie ? text(b.kategorie, 80) : null, razeni: String(b.razeni ?? ''), od: Math.max(0, Math.min(5000, Math.trunc(Number(b.od)) || 0)) });
+    omez('hledani:' + u.id, 900, 36e5);
+    return vOddeleni(text(b.id, 20), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? '') });
   },
   'POST vyrobek': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);

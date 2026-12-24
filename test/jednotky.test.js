@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyza, maUpozornit, DEN } from '../public/cena.js';
 import { cislo, vytahni, najdiKotvu } from '../server/extract.js';
+import { vyfiltruj, uprav, kolik, doAdresy, zAdresy, zDotazu } from '../public/filtr.js';
 import { jeVnitrni, robotsZakazuje, overUrl } from '../server/stahni.js';
 
 const N = 1e12, h = (...p) => p.map(([d, c]) => [N - d * DEN, c]);
@@ -123,6 +124,27 @@ test('varianty: paměť, barva, velikost', async () => {
   assert.equal(nazevVarianty('Apple iPhone 17', '512 GB černý'), 'Apple iPhone 17, 512 GB černý');
 });
 
+test('filtr počítá volby a drží si adresu', () => {
+  const l = [{ kategorie: 'A', znacka: 'X', od: 100, obchodu: 12, hod: 95, hlasu: 40, pokles: 20 }, { kategorie: 'A', znacka: 'Y', od: 900, obchodu: 3, hod: 85, hlasu: 5 }, { kategorie: 'B', znacka: 'X', od: 5000, obchodu: 30, minrok: true }, { kategorie: 'B', znacka: null, od: null, obchodu: 0 }].map((x, i) => ({ ...x, i }));
+  const f = (filtr, razeni) => vyfiltruj(l, filtr, razeni), i = (filtr, razeni) => f(filtr, razeni).l.map(x => x.i);
+  assert.deepEqual([i({}), i({ znacky: ['X'] }), i({ do: 900 }), i({ od: 900, do: 100 }), i({ hodnoceni: 90 }), i({ sleva: true }), i({ minrok: true }), i({ obchodu: 10 }), i(null)], [[0, 1, 2, 3], [0, 2], [0, 1], [0, 1], [0], [0], [2], [0, 2], [0, 1, 2, 3]]);
+  assert.deepEqual([i({}, 'nejlevnejsi'), i({}, 'nejdrazsi'), i({}, 'slevy')[0], i({}, 'hodnoceni')[0], i({}, 'obchody')], [[0, 1, 2, 3], [2, 1, 0, 3], 0, 0, [2, 0, 1, 3]]);
+  // počty u voleb se počítají bez vlastní skupiny, ale s ostatními filtry; zvolená volba z nabídky nezmizí
+  const m = f({ znacky: ['X'], kategorie: ['A'] }).moznosti;
+  assert.deepEqual([m.kategorie, m.znacky, m.cena.min], [[{ nazev: 'A', pocet: 1 }, { nazev: 'B', pocet: 1 }], [{ nazev: 'X', pocet: 1 }, { nazev: 'Y', pocet: 1 }], 100]);
+  assert.deepEqual(f({ znacky: ['Z'] }).moznosti.znacky.at(-1), { nazev: 'Z', pocet: 0 });
+  assert.equal(f({}).moznosti.cena.sloupce.reduce((a, b) => a + b, 0), 3);
+  const plny = uprav({ kategorie: ['Pračky & sušičky'], znacky: ['A', 'B'], od: 5, do: 10, hodnoceni: 90, obchodu: 3, sleva: true, minrok: true });
+  assert.deepEqual(zAdresy(doAdresy(plny, 'slevy', 'obchody', 'x y')), { q: 'x y', razeni: 'slevy', filtr: plny }); assert.equal(kolik(plny), 8);
+  assert.deepEqual([doAdresy(uprav({}), 'obchody', 'obchody'), uprav({ od: -5, hodnoceni: 12, znacky: 'x' })], ['', uprav({})]);
+});
+test('cena a sleva napsané do hledání', () => {
+  const z = q => { const r = zDotazu(q); return [r.q, r.filtr]; };
+  assert.deepEqual(z('notebook do 15 000'), ['notebook', { do: 15000 }]); assert.deepEqual(z('televize od 5000 do 10.000 Kč'), ['televize', { od: 5000, do: 10000 }]);
+  assert.deepEqual(z('iphone pod 20 tis'), ['iphone', { do: 20000 }]); assert.deepEqual(z('vysavač ve slevě'), ['vysavač', { sleva: true }]); assert.deepEqual(z('lego do 500kč'), ['lego', { do: 500 }]);
+  for (const q of ['monitor do 27"', 'kabel do 5 m', 'boty od 38', 'pneu 205/55 r16', 'sleva', 'do 500 Kč']) assert.deepEqual(z(q), [q, null], q);
+});
+
 test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje', () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-zaklad-'));
   try {
@@ -133,8 +155,17 @@ test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje
     const r = JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', kod], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
     assert.ok(r.n > 2000); assert.equal(r.podruhe, 0);
     assert.equal(r.prvni.kategorie, 'Pračky'); assert.match(r.d, /ávovar/);
-    assert.deepEqual([r.oddeleni, r.slevy, r.radit], [18, 0, 30]);
+    assert.deepEqual([r.oddeleni, r.slevy, r.radit], [18, 0, 24]);
     // obchodu: null znamená „zatím nevíme“, prohlížeč si o cenu řekne sám
     assert.ok(r.vyber.length === 36 && [r.prvni, ...r.vyber].every(x => x.od === null && x.obchodu === null));
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+test('filtr bere „Asus“ a „ASUS“ jako jednu značku', () => {
+  const l = [{ znacka: 'ASUS', od: 10, obchodu: 1 }, { znacka: 'Asus', od: 20, obchodu: 1 }, { znacka: 'ASUS', od: 30, obchodu: 1 }, { znacka: 'HP', od: 5, obchodu: 1 }];
+  assert.deepEqual(vyfiltruj(l, {}).moznosti.znacky, [{ nazev: 'ASUS', pocet: 3 }, { nazev: 'HP', pocet: 1 }]);
+  const r = vyfiltruj(l, { znacky: ['Asus'] });
+  assert.equal(r.l.length, 3);
+  // Zápis z adresy zůstane, aby volba v panelu byla zaškrtnutá
+  assert.deepEqual(r.moznosti.znacky.map(x => x.nazev), ['Asus', 'HP']);
 });

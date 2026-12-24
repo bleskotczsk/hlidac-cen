@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 let cena = 1000, nej = 5000, vypadek = 0;
-const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
+const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', vendor: { displayName: 'Bosch' }, category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
   { id: 'd', price: 700000, displayName: 'Pračka', shop: { id: 1, displayName: 'Drahý', rating: 97, overallRatingCount: 5 }, availability: 'in_stock', delivery: { count: 1, minPrice: 0 } },
   { id: 'l', get price() { return nej * 100; }, displayName: 'Pračka', shop: { id: 2, displayName: 'Levný' }, availability: 'in_stock', delivery: { count: 0 } },
   { id: 'b', price: 300000, displayName: 'Pračka použitá', shop: { id: 3, displayName: 'Bazar' }, availability: 'in_stock' }] } } };
@@ -137,9 +137,13 @@ test('úvodní výběr a oddělení', async () => {
   assert.deepEqual([v.oddeleni.map(x => x.id), v.oblibene.map(x => x.slug)], [['domacnost'], ['bosch-wan-28']]);
   assert.deepEqual(v.slevy.map(x => [x.slug, x.pokles, x.minrok]), [['bosch-wan-28', 22, true]]);
   const o = (await A('POST', 'oddeleni', { id: 'domacnost' })).d;
-  assert.deepEqual([o.celkem, o.kategorie[0].nazev, o.vysledky[0].slug], [2, 'Pračky', 'bosch-wan-28']);
+  assert.deepEqual([o.celkem, o.moznosti.kategorie, o.vysledky[0].slug, o.ukazky.map(x => [x.nazev, x.pocet])], [2, [{ nazev: 'Pračky', pocet: 2 }], 'bosch-wan-28', [['Pračky', 2]]]);
   assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', razeni: 'nejlevnejsi' })).d.vysledky[0].slug, 'lg-abc');
-  assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', kategorie: "x' OR 1" })).d.celkem, 0);
+  assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', filtr: { kategorie: ["x' OR 1"] } })).d.celkem, 0);
+  const f = async filtr => (await A('POST', 'oddeleni', { id: 'domacnost', filtr })).d.vysledky.map(x => x.slug);
+  assert.deepEqual([await f({ sleva: true }), await f({ od: 4500 }), await f({ do: 4500 }), await f({ znacky: ['Bosch'] })], [['bosch-wan-28'], ['bosch-wan-28'], ['lg-abc'], ['bosch-wan-28']]);
+  assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', filtr: 'nesmysl' })).d.celkem, 2);
+  assert.deepEqual((await A('POST', 'hledani', { dotaz: 'pračky', filtr: { do: 4500 } })).d.vysledky.map(x => x.slug), ['lg-abc']);
   assert.equal((await A('POST', 'oddeleni', { id: 'domacnost', od: 30 })).d.vysledky.length, 0);
   assert.equal((await A('POST', 'oddeleni', { id: 'nic' })).s, 404);
 });
