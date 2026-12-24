@@ -10,6 +10,9 @@ const BARVY = [['cern|inkoust|black|midnight|onyx|jetblack|obsidian|carbon', '#1
 /** Barva do puntíku u tlačítka; null, když název barvu neobsahuje. „modrý titan“ je modrý, samotný titan šedý. */
 export const barva = s => { const t = bezDia(s); return BARVY.find(([r]) => r.test(t))?.[1] ?? (/titan/.test(t) ? '#8d8a84' : null); };
 
+/** Číslo balíčku ukázky, ve kterém má výrobek nabídky a historii. Počítá se z adresy, takže ho nemusíme nikde hledat. */
+export const balicek = (slug, kolik) => { let h = 2166136261; for (let i = 0; i < slug.length; i++) h = Math.imul(h ^ slug.charCodeAt(i), 16777619); return (h >>> 0) % kolik + 1; };
+
 export function rozeberVariantu(nazev) {
   let nej = null;
   for (const m of nazev.matchAll(PAMET)) { const gb = Number(m[2]) * (m[3].toUpperCase() === 'TB' ? 1024 : 1); if (!nej || gb > nej.gb) nej = { gb, text: `${m[2]} ${m[3].toUpperCase()}`, ram: m[1] ?? null, cele: m[0] }; }

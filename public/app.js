@@ -269,7 +269,7 @@ const obchodu = n => sklon(n, 'obchod', 'obchody', 'obchodů');
 // Karty, které už člověk viděl: při otevření výrobku z nich hned ukážeme název, fotku a cenu
 const karty = new Map();
 // Ukázce prozradíme, kde záznam výrobku leží, ať nemusí čekat na celý seznam
-const napoveda = v => UKAZKA && v ? { kategorie: v.kategorie, g: v.g } : {};
+const napoveda = v => UKAZKA && v ? { kategorie: v.kategorie } : {};
 const klicKarty = v => v.slug + (v.varianta ? '/' + v.varianta : '');
 const kartaVyrobku = v => { karty.set(klicKarty(v), v); return `<a class="karta" href="#v-${klicKarty(v)}" data-slug="${v.slug}">${fotka(v, v.pokles >= 5 ? `<i class="stitek sleva">−${pct(v.pokles)}</i>` : v.minrok ? `<i class="stitek dno">${t`nejlevněji za rok`}</i>` : '')}<strong>${esc(v.nazev)}</strong>${v.pameti?.length > 1 ? `<small class="pam">${esc(v.pameti.join(', '))}</small>` : ''}
   ${cenaKarty(v)}</a>`; };

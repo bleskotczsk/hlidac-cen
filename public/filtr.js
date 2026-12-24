@@ -38,7 +38,7 @@ function rozlozeni(ceny) {
 }
 // „Asus“ a „ASUS“ je jedna značka; ukážeme zápis, který je v nabídce nejčastější
 const male = new Map(), jako = z => { let k = male.get(z); if (k == null) male.set(z, k = z.toLowerCase()); return k; };
-const poradi = m => [...m].map(([nazev, pocet]) => ({ nazev, pocet })).sort((a, b) => b.pocet - a.pocet || a.nazev.localeCompare(b.nazev, 'cs'));
+const cesky = new Intl.Collator('cs'), poradi = m => [...m].map(([nazev, pocet]) => ({ nazev, pocet })).sort((a, b) => b.pocet - a.pocet || cesky.compare(a.nazev, b.nazev));
 
 /**
  * Vybere z řady výrobků {kategorie, znacka, od, obchodu, hod, hlasu, pokles, minrok} ty, které sedí na filtr.
@@ -123,5 +123,6 @@ export function pestre(l) {
 /** Hledá se jen značka („samsung“)? Pak dá pestrý výběr lepší přehled než dvacet nejprodávanějších nabíječek. */
 export function jenZnacka(l, dotaz) {
   const z = slovaDotazu(dotaz).join(' '), zname = l.filter(x => x.kategorie);
-  return zname.length > 8 && zname.filter(x => x.znacka && slovaDotazu(x.znacka).join(' ') === z).length > zname.length / 2;
+  const je = new Map(), sedi = y => { let v = je.get(y); if (v === undefined) je.set(y, v = slovaDotazu(y).join(' ') === z); return v; };
+  return zname.length > 8 && zname.filter(x => x.znacka && sedi(x.znacka)).length > zname.length / 2;
 }

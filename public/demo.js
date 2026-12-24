@@ -1,8 +1,8 @@
 // Ukázkový režim bez serveru: změny zůstávají jen v tomto prohlížeči.
 import { analyza, maUpozornit, kc, pct } from './cena.js';
-import { oddeleniPro } from './oddeleni.js';
+import { oddeleniPro, zaradDo } from './oddeleni.js';
 import { vyfiltruj, pestre, jenZnacka } from './filtr.js';
-import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, jeDoplnek } from './varianty.js';
+import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, jeDoplnek, balicek } from './varianty.js';
 const KL = 'hlidac-cen-ukazka-2';
 const zaklad = { mena: 'CZK', zdroj: 'rucne', prah: 5, cil: null, puvodni: null, chyba: null, url: null, sklad: null, let: null };
 const chyba = m => { throw new Error(m); };
@@ -77,24 +77,25 @@ export const obrazek = k => {
 const podle = new Map(), casti = new Map(), kod = n => bezDia(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const cast = id => {
   let p = casti.get(id);
-  if (!p) casti.set(id, p = soubor('seznam-' + id).then(rozbal).then(d => d.v.map(([slug, nazev, kat, od, obchodu, varianta, g, k, pokles, minrok, znacka, hod, hlasu, b, v = []]) => {
-    const x = { slug, nazev, kategorie: d.k[kat], od, obchodu, varianta: varianta || null, g, k, b, pokles: pokles || null, minrok: !!minrok, znacka: znacka ? d.z[znacka - 1] : null, hod: hod || null, hlasu: hlasu || null,
+  if (!p) casti.set(id, p = soubor('seznam-' + id).then(rozbal).then(d => (d.k.forEach(k => zaradDo(k, id)), d.v.map(([slug, nazev, kat, od, obchodu, varianta, , k, pokles, minrok, znacka, hod, hlasu, b, v = []]) => {
+    const x = { slug, nazev, kategorie: d.k[kat], od, obchodu, varianta: varianta || null, k, b, pokles: pokles || null, minrok: !!minrok, znacka: znacka ? d.z[znacka - 1] : null, hod: hod || null, hlasu: hlasu || null,
       varianty: v.map(([n, c, o, kd, jinde, f, hledej]) => ({ kod: kd || kod(n), nazev: n, od: c, obchodu: o, jinde: jinde || undefined, foto: !!f, hledej: hledej || undefined })) };
     podle.set(slug, x); for (const y of x.varianty) if (y.jinde && !podle.has(y.jinde)) podle.set(y.jinde, x);
     return x;
-  })).then(pestre).catch(() => { casti.delete(id); throw new Error(NEJDE); }));
+  }))).then(l => { nachystej(l); return pestre(l); }).catch(() => { casti.delete(id); throw new Error(NEJDE); }));
   return p;
 };
 let seznam;
 const vyrobky = () => seznam ??= soubor('vitrina').then(async v => {
   const l = (await Promise.all(v.casti.map(([id]) => cast(id)))).flat();
-  nachystej(l);
   return { cas: v.cas, l, kat: [...new Set(l.map(x => x.kategorie))].filter(oddeleniPro) };
 }).catch(e => { seznam = null; throw e; });
 /** Výrobek podle adresy. Když známe jeho kategorii, stačí jedna část seznamu, jinak bereme první, ve které je. */
 async function najdiVyrobek(slug, kategorie) {
   const o = oddeleniPro(kategorie)?.id;
   if (o && !podle.has(slug)) await cast(o).catch(() => {});
+  // Neznáme oddělení? Řekne nám ho záznam výrobku, ten najdeme rovnou podle adresy
+  if (!podle.has(slug)) { const z = await zaznam(slug).catch(() => null); if (z) await cast(z.o).catch(() => {}); }
   if (podle.has(slug)) return podle.get(slug);
   const c = (await soubor('vitrina')).casti;
   return new Promise((ok, ne) => {
@@ -104,26 +105,22 @@ async function najdiVyrobek(slug, kategorie) {
 }
 // Stránka výrobku se na jeho záznam ptá dvakrát: kvůli cenám a kvůli historii
 const zaznamy = new Map();
-const zaznam = v => {
-  let p = zaznamy.get(v.slug);
-  if (!p) { if (zaznamy.size > 30) zaznamy.delete(zaznamy.keys().next().value); zaznamy.set(v.slug, p = proud('zbozi-' + v.g).dej(v.slug).then(rozbal)); p.catch(() => zaznamy.delete(v.slug)); }
+const zaznam = slug => {
+  let p = zaznamy.get(slug);
+  if (!p) { if (zaznamy.size > 30) zaznamy.delete(zaznamy.keys().next().value); zaznamy.set(slug, p = soubor('vitrina').then(v => proud('zbozi-' + balicek(slug, v.balicku)).dej(slug)).then(rozbal)); p.catch(() => zaznamy.delete(slug)); }
   return p;
 };
 
 const text = s => ' ' + slovaDotazu(s).join(' ') + ' ';
 const textKategorie = new Map();
 const kategorieText = k => { let t = textKategorie.get(k); if (!t) textKategorie.set(k, t = text(k)); return t; };
-const priprav = x => {
-  if (x.t) return x.t;
-  const sl = slovaDotazu(x.nazev), z = kategorieText(x.kategorie); let v;
-  const zk = z.trim().split(' ').filter(w => !sl.includes(w));
-  return x.t = { n: ' ' + sl.join(' ') + ' ', k: ' ' + [...sl, ...zk].join(' ') + ' ', z, slov: sl.length, get v() { return v ??= x.varianty.map(y => text(`${y.nazev} ${y.hledej ?? ''}`)); } };
-};
-/** Texty pro hledání si nachystáme po kouskách předem, ať první písmeno v hledání nečeká. */
+/** Totéž co text() pro celý seznam naráz: jeden dlouhý text projde prohlížeč mnohem rychleji než tisíce krátkých. */
+const texty = l => bezDia(l.join('\n')).replace(/(\d+)[^\S\n]*(gb|tb)(?![a-z])/g, '$1$2').replace(/[^a-z0-9\n]+/g, ' ').split('\n').map(s => ` ${s.trim()} `);
+const radka = s => s.includes('\n') ? s.replace(/\n/g, ' ') : s;
+/** Připraví výrobkům oddělení texty pro hledání: n název, k název s kategorií, z kategorie, v varianty. */
 function nachystej(l) {
-  let i = 0;
-  const kus = () => { const do_ = performance.now() + 8; while (i < l.length && performance.now() < do_) priprav(l[i++]).v; if (i < l.length) setTimeout(kus, 16); };
-  setTimeout(kus, 60);
+  const n = texty(l.map(x => radka(x.nazev))), v = texty(l.flatMap(x => x.varianty.map(y => radka(`${y.nazev} ${y.hledej ?? ''}`)))); let j = 0;
+  l.forEach((x, i) => { const z = kategorieText(x.kategorie); x.t = { n: n[i], k: n[i] + z.slice(1), z, v: v.slice(j, j += x.varianty.length) }; });
 }
 // Jak lidé píšou a jak se zboží jmenuje v katalogu
 const JINAK = { __proto__: null, mikrovlnka: ['mikrovln'], pneumatiky: ['pneu'], pneumatika: ['pneu'], topeni: ['primotop', 'konvektor'], panev: ['panv'], hrnec: ['hrnc'], granule: ['krmivo'], notas: ['notebook'], ntb: ['notebook'], telka: ['televiz'], tv: ['televiz'], boty: ['tenisk', 'obuv'], kolo: ['kola'], tuzky: ['pastel', 'pera'], tuzka: ['pastel', 'pera'], prani: ['praci'], delonghi: ['longhi'], horkovzdusna: ['fritez'], airfryer: ['fritez'], repro: ['reproduktor'], vune: ['parfem'], hracky: ['hrack', 'stavebnic', 'panenk'], mobil: ['mobiln'], zidle: ['zidl'], leky: ['vitamin'], plinky: ['pleny'], ifone: ['iphone'], ajfon: ['iphone'], iphon: ['iphone'], plejstejsn: ['playstation'], televise: ['televiz'], ledka: ['zarovk'] };
@@ -151,7 +148,7 @@ const vzdal = (a, b, max) => {
 const kostra = t => t.replace(/[aeiouy]/g, '');
 const oprav = (w, l) => {
   if (w.length < 4 || /\d/.test(w) || JINAK[w]) return w;
-  if (!slovnik) { slovnik = new Map(); for (const x of l) for (const y of new Set(priprav(x).k.trim().split(' '))) if (y.length > 3 && !/\d/.test(y)) slovnik.set(y, (slovnik.get(y) ?? 0) + 1); slovnik = [...slovnik].map(([y, n]) => { const z = kmen(y); return [y, n, z, kostra(z), kostra(y)]; }); }
+  if (!slovnik) { slovnik = new Map(); for (const x of l) for (const y of new Set(x.t.k.trim().split(' '))) if (y.length > 3 && !/\d/.test(y)) slovnik.set(y, (slovnik.get(y) ?? 0) + 1); slovnik = [...slovnik].map(([y, n]) => { const z = kmen(y); return [y, n, z, kostra(z), kostra(y)]; }); }
   const max = w.length > 7 ? 2 : 1; let nej = w, sk = 99;
   const kw = kostra(w);
   for (const [y, n, z, kz, ky] of slovnik) {
@@ -174,7 +171,7 @@ function najdi(l, ss, dotaz) {
   if (!ss.length) return [];
   const out = [], podleKat = new Map(), kmeny = ss.map(kmen), cela = ss.map(w => ` ${w} `);
   for (const x of l) {
-    const t = priprav(x), zbyva = ss.filter(w => !ma(t.k, w)); let v = null;
+    const t = x.t, zbyva = ss.filter(w => !ma(t.k, w)); let v = null;
     if (zbyva.length) {
       // Slova, která nejsou v názvu, musí mít některá varianta: „iphone 17 512gb“
       const f = x.varianty.filter((_, i) => zbyva.every(w => ma(t.v[i], w)));
@@ -184,7 +181,7 @@ function najdi(l, ss, dotaz) {
     }
     const vNazvu = ss.filter(w => ma(t.n, w)).length, presne = cela.filter(w => t.n.includes(w)).length;
     let zk = podleKat.get(t.z); if (zk === undefined) podleKat.set(t.z, zk = shodaKategorie(t.z, ss, kmeny));
-    out.push([zk + (ss.length - vNazvu) * 2.5 - presne * 1.5 + (vNazvu ? (t.slov - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v, od: v.od ?? x.od, obchodu: v.obchodu ?? x.obchodu, pokles: null, minrok: false } : x]);
+    out.push([zk + (ss.length - vNazvu) * 2.5 - presne * 1.5 + (vNazvu ? (new Set(t.n.trim().split(' ')).size - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v, od: v.od ?? x.od, obchodu: v.obchodu ?? x.obchodu, pokles: null, minrok: false } : x]);
   }
   return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
@@ -196,21 +193,21 @@ function hledej(l, dotaz) {
 }
 function vyhledej(l, dotaz) {
   // „iphone17“ je „iphone 17“, pokud tak nezačíná žádný výrobek
-  let sl = slovaDotazu(dotaz).flatMap(w => /^[a-z]{4,}\d+$/.test(w) && !l.some(x => priprav(x).k.includes(' ' + w)) ? w.match(/[a-z]+|\d+/g) : [w]), priblizne = false, opraveno = null;
+  let sl = slovaDotazu(dotaz).flatMap(w => /^[a-z]{4,}\d+$/.test(w) && !l.some(x => x.t.k.includes(' ' + w)) ? w.match(/[a-z]+|\d+/g) : [w]), priblizne = false, opraveno = null;
   // „kavovr“ sedí začátkem i na „kávoviny“; když takhle žádné slovo nezačíná a oprava najde víc zboží, vezmeme ji
-  const pocet = w => l.reduce((n, x) => n + ma(priprav(x).k, w), 0), zacina = w => l.some(x => priprav(x).k.includes(' ' + w) || x.t.v.some(y => y.includes(' ' + w)));
+  const pocet = w => l.reduce((n, x) => n + ma(x.t.k, w), 0), zacina = w => l.some(x => x.t.k.includes(' ' + w) || x.t.v.some(y => y.includes(' ' + w)));
   const upresni = (w, o) => kmen(o).startsWith(kmen(w)); // jen jiný konec slova, o tom psát nemusíme
   const lepsi = sl.map(w => { if (w.length < 5 || /\d/.test(w) || JINAK[w] || zacina(w)) return w; const o = oprav(w, l); return o !== w && (upresni(w, o) || pocet(o) > 2 * pocet(w)) ? o : w; });
   if (lepsi.join() !== sl.join()) { if (!sl.every((w, i) => w === lepsi[i] || upresni(w, lepsi[i]))) opraveno = lepsi.join(' '); sl = lepsi; }
   let r = najdi(l, sl, opraveno ?? dotaz);
-  if (!r.length && !opraveno) { const o = sl.map(w => l.some(x => ma(priprav(x).k, w) || x.t.v.some(y => ma(y, w))) ? w : oprav(w, l)); if (o.join() !== sl.join()) { r = najdi(l, o, o.join(' ')); if (r.length) opraveno = o.join(' '); } }
+  if (!r.length && !opraveno) { const o = sl.map(w => l.some(x => ma(x.t.k, w) || x.t.v.some(y => ma(y, w))) ? w : oprav(w, l)); if (o.join() !== sl.join()) { r = najdi(l, o, o.join(' ')); if (r.length) opraveno = o.join(' '); } }
   // Přesný model ve snímku není: ukážeme aspoň příbuzné bez paměti a pak bez čísla modelu
   for (const f of [w => !/^\d+(gb|tb)$/.test(w), w => !/\d/.test(w)]) if (!r.length) { r = najdi(l, sl.filter(f), dotaz); priblizne = !!r.length; }
   // Všechna slova naráz nemá nic: ukážeme výrobky, na které sedí co nejvíc z nich
   if (!r.length && sl.length > 1) { const p = new Map(); for (const w of sl) if (w.length > 2) for (const x of najdi(l, [w], w)) p.set(x.slug, { x, n: (p.get(x.slug)?.n ?? 0) + 1 }); const max = Math.max(0, ...[...p.values()].map(y => y.n)); r = [...p.values()].filter(y => y.n === max).map(y => y.x); priblizne = !!r.length; }
   return { r: jenZnacka(r, sl.join(' ')) ? pestre(r) : r, priblizne, opraveno };
 }
-const naKartu = ({ v = null, ...x }) => ({ slug: x.slug, kategorie: x.kategorie, nazev: v ? nazevVarianty(x.nazev, v.nazev) : x.nazev, od: x.od, obchodu: x.obchodu, varianta: v?.kod ?? null, pameti: pameti(x.varianty), pokles: x.pokles, minrok: x.minrok, hod: x.hod, hlasu: x.hlasu, g: x.g, obrazek: adresaFotky(x, v) });
+const naKartu = ({ v = null, ...x }) => ({ slug: x.slug, kategorie: x.kategorie, nazev: v ? nazevVarianty(x.nazev, v.nazev) : x.nazev, od: x.od, obchodu: x.obchodu, varianta: v?.kod ?? null, pameti: pameti(x.varianty), pokles: x.pokles, minrok: x.minrok, hod: x.hod, hlasu: x.hlasu, obrazek: adresaFotky(x, v) });
 // Barvy s vlastní fotkou jsou u nabídek, společná fotka výrobku mezi kartami
 const adresaFotky = (x, v) => v?.foto ? `n:${x.b}/${x.slug}/${v.kod}` : `k:${x.k}/${x.slug}`;
 
@@ -227,8 +224,8 @@ async function stav(znovu) {
 }
 
 const STRANKA = 24;
-/** Každá kategorie oddělení se svým nejprodávanějším výrobkem na dlaždici. */
-const ukazky = l => { const m = new Map(); for (const x of l) { const y = m.get(x.kategorie); if (!y) m.set(x.kategorie, { x, n: 1 }); else { y.n++; if (x.obchodu > y.x.obchodu) y.x = x; } } return [...m].sort((a, b) => b[1].n - a[1].n).slice(0, 18).map(([nazev, { x, n }]) => ({ nazev, pocet: n, obrazek: adresaFotky(x) })); };
+/** Každá kategorie oddělení s výrobkem na dlaždici; seznam je v doporučeném pořadí, takže první z kategorie je ten hlavní. */
+const ukazky = l => { const m = new Map(); for (const x of l) { const y = m.get(x.kategorie); if (!y) m.set(x.kategorie, { x, n: 1 }); else y.n++; } return [...m].sort((a, b) => b[1].n - a[1].n).slice(0, 18).map(([nazev, { x, n }]) => ({ nazev, pocet: n, obrazek: adresaFotky(x) })); };
 
 export async function api(m, cesta, b = {}) {
   if (cesta === 'vitrina') { setTimeout(() => vyrobky().catch(() => {}), 400); return soubor('vitrina'); }
@@ -244,16 +241,18 @@ export async function api(m, cesta, b = {}) {
     return { vse: r.length, celkem: v.l.length, vysledky: v.l.slice(od, od + STRANKA).map(naKartu), moznosti: v.moznosti, stav: { pripraven: true, bezi: false }, ukazka: { cas, pocet: l.length, priblizne, opraveno } };
   }
   if (cesta === 'oddeleni') {
-    const { casti: c } = await soubor('vitrina'); if (!c.some(([id]) => id === b.id)) return { vse: 0, celkem: 0, vysledky: [], moznosti: vyfiltruj([]).moznosti, ukazky: [] };
+    // Fotky prvních karet jdou spolu se seznamem, ať na sebe nečekají
+    const { casti: c } = await soubor('vitrina'), o = c.find(([id]) => id === b.id); if (o?.[2] && !b.od) proud('karty-' + o[2]);
+    if (!o) return { vse: 0, celkem: 0, vysledky: [], moznosti: vyfiltruj([]).moznosti, ukazky: [] };
     const l = await cast(b.id), od = b.od ?? 0, v = vyfiltruj(l, b.filtr, b.razeni);
     setTimeout(() => vyrobky().catch(() => {}), 1500);
     return { vse: l.length, celkem: v.l.length, vysledky: v.l.slice(od, od + STRANKA).map(naKartu), moznosti: v.moznosti, ukazky: od ? undefined : ukazky(l) };
   }
   if (cesta === 'vyrobek' || cesta === 'navic' || (cesta === 'hlidky' && b.slug)) {
-    if (b.g) proud('zbozi-' + b.g); if (cesta === 'vyrobek') obchody().catch(() => {}); // z karty víme, ve kterém balíčku výrobek je, tak ho začneme stahovat hned
+    zaznam(b.slug).catch(() => {}); if (cesta === 'vyrobek') obchody().catch(() => {}); // ať se všechno potřebné stahuje souběžně
     const { cas } = await soubor('vitrina'), v = await najdiVyrobek(b.slug, b.kategorie);
     const kod = (v.varianty.find(x => x.kod === b.varianta) ?? (v.slug !== b.slug && v.varianty.find(x => x.jinde === b.slug)) ?? null)?.kod ?? v.varianta;
-    const z = await zaznam(v), n = z.v[kod ?? ''] ?? chyba('Tuhle variantu teď nikdo nenabízí.'), historie = n.h && { body: n.h.b.map(([d, c]) => [d * 36e5, c]), poMesicich: n.h.m, varianta: n.h.v ?? null };
+    const z = await zaznam(v.slug), n = z.v[kod ?? ''] ?? chyba('Tuhle variantu teď nikdo nenabízí.'), historie = n.h && { body: n.h.b.map(([d, c]) => [d * 36e5, c]), poMesicich: n.h.m, varianta: n.h.v ?? null };
     // Ostré fotky začneme stahovat hned po otevření výrobku a rozdělané z předchozího zrušíme
     if (b.otevreno) { uklid(new Set(['fotky-' + z.p])); proud('fotky-' + z.p); }
     if (cesta === 'navic') return { historie: historie || null, podobne: (await cast(oddeleniPro(v.kategorie)?.id ?? 'jine')).filter(x => x !== v && x.kategorie === v.kategorie).map(x => [Math.abs(Math.log(x.od / v.od)) - x.obchodu / 60, x]).sort((x, y) => x[0] - y[0]).slice(0, 12).map(x => naKartu(x[1])) };

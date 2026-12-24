@@ -169,3 +169,17 @@ test('filtr bere „Asus“ a „ASUS“ jako jednu značku', () => {
   // Zápis z adresy zůstane, aby volba v panelu byla zaškrtnutá
   assert.deepEqual(r.moznosti.znacky.map(x => x.nazev), ['Asus', 'HP']);
 });
+
+test('balíček výrobku jde spočítat z jeho adresy a výrobky se rozdělí rovnoměrně', async () => {
+  const { balicek } = await import('../public/varianty.js'), po = Array(20).fill(0);
+  for (let i = 0; i < 4000; i++) { const b = balicek(`vyrobek-${i}`, 20); assert.ok(b >= 1 && b <= 20); po[b - 1]++; }
+  assert.equal(balicek('apple-iphone-17', 42), balicek('apple-iphone-17', 42));
+  assert.ok(Math.min(...po) > 130 && Math.max(...po) < 280, po.join());
+});
+
+test('oddělení známé ze seznamu se nehledá znovu a neznámé kategorie zůstanou bez oddělení', async () => {
+  const { oddeleniPro, zaradDo } = await import('../public/oddeleni.js');
+  zaradDo('Zkušební kategorie', 'tv'); assert.equal(oddeleniPro('Zkušební kategorie').id, 'tv');
+  zaradDo('Cosi jiného', 'neexistuje'); assert.equal(oddeleniPro('Cosi jiného'), null);
+  assert.equal(oddeleniPro('Mobilní telefony').id, 'telefony'); assert.equal(oddeleniPro(''), null); assert.equal(oddeleniPro(undefined), null);
+});
