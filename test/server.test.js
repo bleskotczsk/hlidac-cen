@@ -16,6 +16,12 @@ const podobneApi = { products: [{ displayName: 'Pračka LG', normalizedName: 'lg
 const den = d => Math.floor(Date.now() / 1000) - d * 86400;
 // 690 je pouzdro omylem přiřazené k výrobku, do vývoje ceny nepatří
 const trendApi = { pricePoints: [[300, 6000, 6500], [270, 6200, 6500], [40, 6500, 6600], [39, 690, 6600], [38, 6400, 6600], [1, 6400, 6600]].map(([d, a, b]) => ({ date: den(d), minPriceHa: a * 100, medianPriceHa: b * 100, maxPriceHa: 9e5 })) };
+let dotazuRecenzi = 0;
+const recenzeApi = [
+  ...Array.from({ length: 11 }, (_, i) => ({ id: 100 + i, stars: 5, createTime: 1700000000 + i, verified: true, authorDisplayName: 'Jan Tajný', positiveComments: 'Dobrá ' + i, variantName: 'černá' })),
+  { id: 1, stars: 1, createTime: 1700000100, text: '<b>Hrůza</b> &amp; zklamání', negativeComments: 'Hluk', variantName: 'bílá', images: [{ imageUrl: '//d25-a.sdn.cz/d_25/x.jpeg' }] },
+  { id: 2, stars: 5, createTime: 1700000200, verified: true },
+];
 const obchod = http.createServer((q, r) => {
   if (q.headers.host?.startsWith('localhost')) { // zkušební obchod
     const L = `http://localhost:${obchod.address().port}`;
@@ -37,6 +43,8 @@ const obchod = http.createServer((q, r) => {
     if (q.url.includes('productVariant=zrusena')) return presun('/vyrobek/s-variantou/?varianta=modra');
     return r.end(JSON.stringify({ product: { ...vyrobekApi.product, normalizedNameExt: 'modra', variants: [{ normalizedName: 'modra', displayName: 'modrá', shopCount: 2, minPrice: 500000 }] } }));
   }
+  if (q.url.startsWith('/api/v3/product/s-recenzemi/experience/histogram')) return r.end(JSON.stringify({ histogram: [{ stars: 5, count: 7 }, { stars: 1, count: 3 }], rating: 80 }));
+  if (q.url.startsWith('/api/v3/product/s-recenzemi/experience')) { dotazuRecenzi++; return r.end(JSON.stringify({ count: 20, experiences: recenzeApi })); }
   if (q.url.startsWith('/api/v3/product/')) return r.end(vypadek ? '<html></html>' : JSON.stringify(vyrobekApi));
   if (q.url.startsWith('/api/v3/pricetrend/product-v3/7')) { let t = ''; q.on('data', d => t += d); q.on('end', () => r.end(q.method === 'POST' && JSON.parse(t).monthsBack === 13 && !vypadek ? JSON.stringify(trendApi) : '{}')); return; }
   if (q.url.startsWith('/api/v1/product/404/')) { r.statusCode = 404; return r.end(); }
@@ -263,6 +271,26 @@ test('karta drží cenu výchozí varianty a přesně načtené údaje', async (
   await navic('zkouska-karty');
   assert.equal(z('lg-abc').od, 5000, 'seznam podobných nesmí přepsat přečtenou cenu'); assert.equal(z('lg-abc').kat, 'Sušičky');
   nej = puvodni;
+});
+test('registrace: z jedné adresy jich za hodinu projde víc než deset', async () => {
+  const l = await Promise.all(Array.from({ length: 15 }, (_, i) => klient()('POST', 'registrace', { email: `hromada${i}@example.cz`, heslo: 'dlouheheslo' })));
+  assert.deepEqual([...new Set(l.map(r => r.s))], [200]);
+  for (let i = 0; i < 15; i++) db.prepare('DELETE FROM uzivatele WHERE email=?').run(`hromada${i}@example.cz`);
+});
+test('recenze: výběr podle hvězdiček, záporů a varianty, bez jmen autorů', async () => {
+  const R = async v => (await A('POST', 'recenze', { slug: 's-recenzemi', ...v })).d, vse = await R();
+  assert.deepEqual([vse.vse, vse.recenze.length, vse.napsanych, vse.celkem, vse.hodnoceni, vse.hvezdy], [12, 10, 12, 20, 80, [3, 0, 0, 0, 7]], 'recenze bez textu a fotek se nepočítá');
+  assert.deepEqual([vse.recenze[0].id, vse.recenze[0].text, vse.recenze[0].zapory, vse.recenze[0].overena], [1, 'Hrůza & zklamání', 'Hluk', false]);
+  assert.match(vse.recenze[0].fotky[0], /^https:\/\/d25-a\.sdn\.cz\/.*1200/);
+  assert.doesNotMatch(JSON.stringify(vse), /Tajný/);
+  assert.deepEqual((await R({ od: 10 })).recenze.map(x => x.id), [101, 100]);
+  const jedna = await R({ hvezdy: 1 });
+  assert.deepEqual([jedna.vse, jedna.pocty.hvezdy, jedna.pocty.klady, jedna.varianty], [1, [1, 0, 0, 0, 11], 0, [{ nazev: 'bílá', pocet: 1 }]]);
+  assert.equal((await R({ zapory: true })).vse, 1); assert.equal((await R({ fotky: true, hvezdy: 5 })).vse, 0); assert.equal((await R({ varianta: 'černá', klady: true })).vse, 11);
+  assert.equal((await R({ razeni: 'nejhorsi' })).recenze[0].hv, 1); assert.equal((await R({ razeni: 'constructor' })).vse, 12);
+  assert.equal(dotazuRecenzi, 1, 'výběr se Zboží.cz znovu neptá');
+  assert.equal((await A('POST', 'recenze', { slug: '../x' })).s, 404); assert.equal((await A('POST', 'recenze', { slug: 'neni' })).s, 404);
+  assert.equal((await klient()('POST', 'recenze', { slug: 's-recenzemi' })).s, 401);
 });
 test('přejmenovaný výrobek a zrušená varianta se načtou, hlídka ale cizí cenu nevezme', async () => {
   const { vyrobek, cenaVyrobku } = await import('../server/katalog.js');

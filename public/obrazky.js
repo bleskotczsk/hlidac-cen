@@ -2,6 +2,16 @@
 // nasazená aplikace používá běžné adresy a tenhle soubor pro ni nic nedělá.
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const obr = (src, alt = '', at = '') => /^[fkln]:/.test(src) ? `<img data-o="${esc(src)}" alt="${esc(alt)}" ${at}>` : `<img src="${esc(src)}" alt="${esc(alt)}" referrerpolicy="no-referrer" ${at}>`;
+/** Fotka ze Zboží.cz v jiné velikosti. Server umí jen některé: 152, 200, 350, 600 a 1200 bodů. Obrázků ukázky se to netýká. */
+export const vel = (src, px) => String(src ?? '').replace(/^(https:\/\/[\w-]+\.sdn\.cz\/.*[?&]fl=res%2C)\d+%2C\d+/, `$1${px}%2C${px}`);
+const jde = src => /\.sdn\.cz\/.*[?&]fl=res%2C/.test(src ?? '');
+/** Malý obrázek na kartu: běžnému displeji stačí poloviční. */
+export const sada = src => jde(src) ? ` srcset="${esc(vel(src, 200))} 1x, ${esc(vel(src, 350))} 2x"` : '';
+/** Velká fotka: prohlížeč si podle šířky a displeje vybere 600, nebo 1200 bodů. */
+export const SIRKA = '(min-width: 900px) 460px, 78vw';
+export const sadaVelka = src => jde(src) ? `${esc(vel(src, 600))} 600w, ${esc(vel(src, 1200))} 1200w` : '';
+/** Stáhne velkou fotku dopředu, ať je po kliknutí hned. */
+export function predfotka(src) { if (!jde(src)) return; const i = new Image(); i.referrerPolicy = 'no-referrer'; i.fetchPriority = 'low'; i.sizes = SIRKA; i.srcset = `${vel(src, 600)} 600w, ${vel(src, 1200)} 1200w`; }
 let nacti = null, hlidac = null, videnych = 0, dalsi = [];
 const vloz = async i => {
   const k = i.dataset.o; if (!k) return;

@@ -16,7 +16,7 @@ import { analyza } from '../public/cena.js';
 import { vyfiltruj, pestre, jenZnacka } from '../public/filtr.js';
 
 const gunzip = promisify(zlib.gunzip);
-const ZBOZI = process.env.ZBOZI_URL || 'https://www.zbozi.cz';
+export const ZBOZI = process.env.ZBOZI_URL || 'https://www.zbozi.cz';
 const SOUBOR = path.join(DATA, 'katalog.db'), DEN = 864e5, TYDEN = 7 * DEN, CERSTVE = 30 * 60e3, KARTA = 2 * 36e5, OBNOVA = 100 * 60e3, CENA = 10 * 60e3;
 let jeKatalog = fs.existsSync(SOUBOR), ctenar = null, stavi = false, stav = { hotovo: 0, celkem: 0, bezi: false };
 
@@ -310,7 +310,7 @@ const presna = (slug, z) => ({ kategorie: z?.kat ?? null, slug, nazev: z?.nazev 
 
 const haler = x => x > 0 ? Math.round(x) / 100 : null;
 const logo = s => { try { const u = new URL(s); return u.protocol === 'https:' && /\.sdn\.cz$/.test(u.hostname) ? u.href : null; } catch { return null; } };
-const obrazek = (s, r = 350) => { try { const u = new URL(s, 'https://x'); return u.protocol === 'https:' && /\.sdn\.cz$/.test(u.hostname) ? `${u.origin}${u.pathname}?fl=res%2C${r}%2C${r}%2C1%7Cwebp%2C80` : null; } catch { return null; } };
+export const obrazek = (s, r = 350) => { try { const u = new URL(s, 'https://x'); return u.protocol === 'https:' && /\.sdn\.cz$/.test(u.hostname) ? `${u.origin}${u.pathname}?fl=res%2C${r}%2C${r}%2C1%7Cwebp%2C80` : null; } catch { return null; } };
 /** Kategorie pro našeptávač. */
 export function kategoriePro(dotaz) {
   const w = slova(dotaz); if (!w.length) return [];
@@ -375,7 +375,7 @@ export function galerie(hlavni, zNabidek, nejvic = 8) {
 const mezipamet = new Map();
 // Značka podoby uložených dat: po její změně se staré záznamy nečtou
 const PODOBA = '1|', klicV = (slug, varianta) => `${slug}?${varianta ?? ''}`;
-const kam = slug => q('SELECT na FROM presuny WHERE slug=?').get(slug)?.na ?? slug;
+export const kam = slug => q('SELECT na FROM presuny WHERE slug=?').get(slug)?.na ?? slug;
 /** Uložený výrobek z paměti, nebo z disku. */
 function ulozene(k) {
   const m = mezipamet.get(k); if (m) return m;

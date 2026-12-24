@@ -73,6 +73,8 @@ Názvy výrobků (přes 3 miliony) si server jednou týdně stáhne z veřejné 
 
 Fotky se načítají z obrázkového serveru Zboží.cz (`sdn.cz`), u výrobku je jich obvykle 4 až 8. Každá barva má vlastní sadu: po přepnutí barvy se vymění celá galerie a barvu má i tlačítko s náhledem. Fotky se stahují v rozlišení až 1200 px a než dorazí, je vidět jejich malý náhled. Služby fotku nemají, místo ní mají dlaždici s názvem. Práva k fotkám mají jejich vlastníci.
 
+Velikost fotky volí stránka podle místa: na kartě 200 nebo 350 bodů, v náhledech 152, velká fotka 600 nebo 1200. Hned se stahuje jen první velká fotka, druhá po ní a ostatní, až když k nim člověk dojde.
+
 Varianty (paměť, připojení, barva, velikost) rozpoznává `public/varianty.js` z názvů na Zboží.cz a nabízí je jako tlačítka s cenou. Změna paměti drží zvolenou barvu, adresa stránky si variantu pamatuje a hlídat jde přímo zvolenou variantu. Hledání rozumí i dotazu s pamětí, třeba „iphone 17 512gb“. Zboží.cz počítá do ceny variant i použité kusy, proto se cena „od“ zpřesní, jakmile variantu někdo otevře.
 
 Tlačítko do obchodu (`server/obchody.js`) má vést přímo na stránku výrobku. Zboží.cz adresu výrobku v obchodě nedává, proto ji server hledá ve veřejné mapě webu obchodu (velké mapy čte po částech), potom ve vlastním hledání obchodu, a ověřuje ji podle názvu a ceny. Když ji nenajde, „Otevřít v obchodě“ pošle člověka přes DuckDuckGo rovnou na první nalezenou stránku zboží v daném obchodě. Jen na tržišti Allegro, kde jednotlivé nabídky rychle mizí, se otevře jeho vlastní hledání s vyplněným názvem. Kde neznáme ani adresu obchodu, vede tlačítko na nabídky na Zboží.cz. Některé obchody roboty nepouštějí (například Alza, PLANEO, TS Bohemia, Eldum), u nich přesnou stránku předem zjistit nejde.
@@ -86,6 +88,14 @@ Seznam zboží se obnovuje sám. Zboží.cz k výrobku vrací i seznam nejprodá
 Robots.txt tyto adresy povoluje, výsledky hledání a prokliky do obchodů ne, proto je aplikace nepoužívá a odkazuje na stránku výrobku. **Než službu otevřete veřejnosti, domluvte se se Zboží.cz (Seznam) na podmínkách užití dat.** Vyhledávání vypnete přes `KATALOG=0`.
 
 Hledání jde nejdřív po známém zboží v paměti. Velký katalog se 4 miliony názvů se prohledává, jen když známého a prodávaného zboží není aspoň 60 kusů, a čte ho vlastní vlákno (`server/ctenar.js`), takže pomalý disk nezastaví zbytek aplikace. Zkratky („gta“, „cod“) a synonyma („telka“, „lednička“) jsou v `public/varianty.js`. Co teď nikdo neprodává, se z výsledků schová.
+
+### Přepínání variant
+
+Po kliknutí na barvu nebo paměť se hned změní název, fotka a cena „od“, které už stránka zná. Nabídky obchodů dorazí vzápětí. Variantu, na kterou člověk najede myší, si stránka načte předem, pár dalších potichu na konci fronty. Načtené si pamatuje 5 minut. Když se varianta nenačte, vrátí se ta předchozí.
+
+### Recenze
+
+Hodnocení u výrobku jde rozkliknout. Server (`server/recenze.js`) přečte ze Zboží.cz jedním dotazem až tisíc nejnovějších napsaných recenzí, šest hodin si je pamatuje a vybírá z nich sám: podle hvězdiček, kladů, záporů, fotek a varianty, s řazením. Jména autorů se nečtou ani nezobrazují.
 
 ## Jak jsou ceny čerstvé
 

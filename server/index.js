@@ -6,10 +6,11 @@ import net from 'node:net';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
-import { stahni, overUrl, Chyba, zapamatujSvou } from './stahni.js';
+import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
 import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
+import { recenze } from './recenze.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
 import { klicPush, mailZapnuty, posliKod, push, VEREJNA_URL, nastavAdresu } from './oznam.js';
 import { soukromi } from './soukromi.js';
@@ -142,12 +143,13 @@ const verejne = {
     if (process.env.REGISTRACE === 'vypnuta') throw new Chyba('Registrace je na tomto serveru vypnutá.', 403);
     // Z internetu smí účet založit jen ten, kdo potvrdí e-mail
     if (tunelem(req) && !mailZapnuty) throw new Chyba('Registrace přes internet tu není možná, správce serveru nenastavil odesílání e-mailů.', 403);
-    omez('reg:' + ip(req), 10, 36e5);
+    omez('reg:' + ip(req), 100, 36e5);
     const email = platnyMail(b.email), h = await hash(noveHeslo(b.heslo));
     // Účet vznikne, až když člověk kódem potvrdí, že e-mail je jeho
     if (najdiUcet(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
-    // Kód jde na adresu, kterou zadal kdokoli. Celkový strop chrání cizí schránky i účet, ze kterého se posílá.
-    if (mailZapnuty) { omez('reg-vse', 60, 36e5); omez('reg-vse-den', 200, 864e5); return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) }); }
+    // Kód jde na adresu, kterou zadal kdokoli. Celkový strop chrání cizí schránky i účet, ze kterého se posílá:
+    // Gmail pošle zhruba 500 zpráv denně a zbytek potřebují kódy pro přihlášení.
+    if (mailZapnuty) { omez('reg-vse', 300, 36e5); omez('reg-vse-den', 400, 864e5); return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) }); }
     prihlas(res, req, zalozUcet(email, h, jazykZ(b)));
     return { ok: true };
   },
@@ -234,17 +236,25 @@ const api = {
     overSlug(b.slug, b.varianta);
     // Ceny karet v oddělení mají vlastní limit, jinak by procházení zablokovalo otevírání výrobků
     if (b.karta) { omez('karta:' + u.id, 3000, 36e5); return cenaKarty(b.slug, b.varianta || null, !!b.presne); }
-    omez('vyrobek:' + u.id, 1200, 36e5);
-    const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined);
+    // Varianta připravená dopředu, na kterou člověk ještě neklikl, čeká ve frontě za vším, co je na obrazovce
+    omez((b.tise ? 'karta:' : 'vyrobek:') + u.id, b.tise ? 3000 : 1200, 36e5);
+    const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined, b.tise ? PREDNOST.overeni : undefined);
     if (!b.predem) videl(b.slug, b.varianta || null);
     // Odkazy do obchodů připravíme předem, aby po kliknutí byly hned
     if (b.odkazy) for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message));
     return { ...v, varianty: upresniVarianty(v.slug, v.varianty), url: adresa(v.slug, v.varianta) };
   },
-  'POST navic': ({ u, b }) => {
+  'POST navic': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
     omez('navic:' + u.id, 600, 36e5);
-    return navic(b.slug, b.varianta || null);
+    const d = await navic(b.slug, b.varianta || null);
+    // Výrobek mohla stránka načíst předem. Teprve teď ho člověk opravdu otevřel, tak připravíme i odkazy do obchodů.
+    if (b.otevreno) { videl(b.slug, b.varianta || null); vyrobek(b.slug, b.varianta || null).then(v => { for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message)); }).catch(() => {}); }
+    return d;
+  },
+  'POST recenze': ({ u, b }) => {
+    omez('recenze:' + u.id, 600, 36e5);
+    return recenze(b.slug, { hvezdy: Math.min(5, Math.max(0, Math.round(Number(b.hvezdy) || 0))), klady: !!b.klady, zapory: !!b.zapory, fotky: !!b.fotky, varianta: b.varianta ? text(b.varianta, 120) : null, razeni: String(b.razeni ?? ''), od: odKud(b) });
   },
   'GET koupit': async ({ u, dotaz }) => {
     const slug = dotaz.get('slug'), varianta = dotaz.get('varianta') || null;

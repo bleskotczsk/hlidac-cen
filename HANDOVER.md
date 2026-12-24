@@ -1,6 +1,6 @@
 # Předání projektu HlídačCen
 
-Stav k 24. 12. 2026, verze 21. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
+Stav k 24. 12. 2026, verze 22. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
 
 ## Ve zkratce
 
@@ -18,10 +18,11 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Účty: heslo a kód z e-mailu, obnova hesla | Hotové. Gmail a Seznam majitel vyzkoušel, Brevo je ověřené jen v testech |
 | Zveřejnění přes Cloudflare Tunnel | Majitel potvrdil, že funguje |
 | Verze 21: oprava načítání cen | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
+| Verze 22: rychlejší fotky a přepínání variant, recenze s výběrem, víc registrací za hodinu | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
 | `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
 
-**První krok:** zeptejte se majitele, jestli černé okno píše „verze 21“ a jestli se načte cena MacBooku Pro.
+**První krok:** zeptejte se majitele, jestli černé okno píše „verze 22“ a jestli se načte cena MacBooku Pro.
 
 ## Spuštění pro vývoj
 
@@ -74,7 +75,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 ## Jak vydat novou verzi
 
-1. V `public/sw.js` zvyšte číslo `hc-21` na další. Je to zároveň číslo verze: podle něj nová verze pozná a vypne starší spuštěnou.
+1. V `public/sw.js` zvyšte číslo `hc-22` na další. Je to zároveň číslo verze: podle něj nová verze pozná a vypne starší spuštěnou.
 2. Pusťte `npm test`.
 3. Změny uložte a nahrajte do `main`.
 4. Vytvořte ZIP z uloženého stavu:
@@ -89,6 +90,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 - **Nezkoušejte zátěž na živém Zboží.cz.** Při zkoušení začalo dotazy odmítat. Aplikace posílá nejvýš 4 dotazy za sekundu (na pozadí 2) a po odmítnutí čeká 1 až 15 minut. Tyto limity neobcházejte. Pro zkoušky použijte místní server a proměnnou `ZBOZI_URL`.
 - **`POVOLIT_VNITRNI=1` vypíná ochranu sítě.** Pro místní zkušební server je nutné, ale schová chyby v ochraně. Tak prošla chyba verze 20, která doma zablokovala načítání všech nových cen. Změny v `server/stahni.js` proto zkoušejte i bez něj. Příslušný test je „domácí síť jako ve Windows“ v `test/verejne.test.js`.
+- **Obrázkový server Zboží.cz umí jen některé velikosti:** 152, 200, 350, 600 a 1200 bodů. Na jiné (třeba 500 nebo 800) vrátí chybu. Velikost mění `vel()` v `public/obrazky.js`.
 - **`net.BlockList` míchá IPv4 a IPv6.** Rozsah `::1/64` zachytí i všechny adresy IPv4, to byla příčina téže chyby. Každý druh adres musí mít vlastní seznam.
 - **Hlavičce `CF-Connecting-IP` se věří jen u spojení z tohoto počítače** a jen ve veřejném režimu. Jinak by šlo obejít limity pokusů.
 - **Každý text v rozhraní a každá hláška `new Chyba('…')` potřebuje překlad** v `public/en.js`, jinak neprojde test.
@@ -101,14 +103,14 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 1. **Zboží.cz.** Aplikace stojí na jejich veřejném rozhraní, ke kterému nemá smlouvu. Mohou ho změnit nebo zavřít. Do dohody je rozumné nechat `REGISTRACE=vypnuta`.
 2. **Registrace.** Se zapnutými e-maily si účet založí kdokoli, kdo zná adresu a potvrdí e-mail. Jestli ji majitel zavřel, není ověřeno.
 3. **Jeden domácí počítač.** Porucha disku znamená ztrátu účtů i historie cen.
-4. **E-maily přes Gmail nebo Seznam** mají denní limit. Pro víc lidí přejděte na Brevo (`BREVO_KLIC`).
+4. **E-maily přes Gmail nebo Seznam** mají denní limit. Registrací projde 100 za hodinu z jedné adresy, celkem 300 za hodinu a 400 za den (`omez('reg…')` v `server/index.js`). Pro víc lidí přejděte na Brevo (`BREVO_KLIC`).
 
 ## Co v repozitáři není
 
 - **Data statické ukázky** (`public/sklad.json`, `karty-*.json` a další, asi 175 MB). Bez nich `npm run ukazka` skončí hláškou. Nasazená aplikace je nepotřebuje.
 - **Jednorázové skripty,** kterými vznikl `server/zaklad.json` a data ukázky, a **místní napodobenina Zboží.cz** pro zkoušky. Byly jen v pracovním prostředí a s ním zaniknou.
 
-[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 a 21 v ní nejsou, týkají se jen aplikace se serverem.
+[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 až 22 v ní nejsou. Recenze v ní být nemohou, potřebují server.
 
 Řádek v `zaklad.json` je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, hodnocení, počet hlasů]`. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné.
 
