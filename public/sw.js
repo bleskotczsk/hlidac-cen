@@ -1,4 +1,4 @@
-const V = 'hc-15', KOSTRA = ['/', '/style.css', '/app.js', '/api.js', '/cena.js', '/graf.js', '/obrazky.js', '/varianty.js', '/oddeleni.js', '/filtr.js', '/jazyk.js', '/en.js', '/vzhled.js', '/ikona.svg', '/ikona-192.png', '/manifest.webmanifest'];
+const V = 'hc-16', KOSTRA = ['/', '/style.css', '/app.js', '/api.js', '/cena.js', '/graf.js', '/obrazky.js', '/varianty.js', '/oddeleni.js', '/filtr.js', '/jazyk.js', '/en.js', '/vzhled.js', '/ikona.svg', '/ikona-192.png', '/manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(KOSTRA)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

@@ -19,7 +19,7 @@
 
 **Mimo domov:** nejjednodušší je [Tailscale](https://tailscale.com), pro osobní použití zdarma. Nainstalujete ho do počítače i telefonu a v počítači spustíte `tailscale serve --bg 3000`. Vypíše adresu s HTTPS, kterou uvidí jen vaše zařízení. Zapište ji do `nastaveni.txt` jako `VEREJNA_URL=https://…` a aplikaci otevírejte už jen přes ni. Přesměrování portu na routeru nepoužívejte, aplikace by byla otevřená celému internetu bez šifrování.
 
-**Data** jsou ve složce `data`. Zálohujte ji a při přechodu na novou verzi ji i s `nastaveni.txt` zkopírujte do nové složky.
+**Data** jsou ve složce `data`. Zálohujte ji. Na novou verzi přejdete tak, že aplikaci zavřete a nový ZIP rozbalíte do stejné složky s přepsáním souborů. Účet, historie cen i `nastaveni.txt` zůstanou.
 
 ## Na internetu
 

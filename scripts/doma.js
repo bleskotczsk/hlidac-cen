@@ -46,7 +46,7 @@ const otevri = url => {
 const kdoBezi = port => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) }).then(async r => (await r.text()).includes('HlídačCen') ? 'my' : 'jiny', e => e.cause?.code === 'ECONNREFUSED' || e.cause?.errors?.every(x => x.code === 'ECONNREFUSED') ? null : 'jiny');
 let port = Number(process.env.PORT || 3000);
 for (let k; (k = await kdoBezi(port)); port++) if (k === 'my') { console.log('\nHlídačCen už běží v jiném okně, jen otevírám prohlížeč.\n'); otevri(`http://localhost:${port}`); process.exit(0); }
-process.env.PORT = String(port);
+process.env.PORT = String(port); process.env.DOMA = '1';
 const wifi = Object.entries(os.networkInterfaces()).filter(([n]) => !/docker|veth|vbox|virtual|vmware|wsl|hyper|tailscale|utun/i.test(n)).flatMap(([, x]) => x).find(x => x.family === 'IPv4' && !x.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(x.address))?.address;
 process.env.VEREJNA_URL ??= `http://${wifi ?? 'localhost'}:${port}`; // odkazy v e-mailech pak otevře i telefon na domácí síti
 

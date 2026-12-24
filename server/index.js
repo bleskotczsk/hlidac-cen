@@ -65,6 +65,8 @@ const zeSusenky = (req, jmeno) => new RegExp(`(?:^|;\\s*)${jmeno}=([\\w-]+)`).ex
 
 // --- druhý krok přihlášení: kód z e-mailu. Zapne se sám, jakmile server umí posílat poštu.
 const jeDuveryhodne = (req, uzivatel) => { const t = zeSusenky(req, 'hcz'); return !!t && !!q('SELECT 1 FROM zarizeni WHERE token=? AND uzivatel=? AND plati>?').get(sha(t), uzivatel, Date.now()); };
+// Na domácím počítači okno aplikace vidí jen její majitel, tak mu řekneme, co se s kódem stalo
+const doma = t => { if (process.env.DOMA === '1') console.log(t); };
 async function dalsiKod({ ucel = 'vstup', email, heslo = null, uzivatel = null, jazyk }, zadost = crypto.randomBytes(24).toString('base64url')) {
   // Šest kódů po pěti pokusech za hodinu: uhodnout šestimístný kód tak nejde ani se znalostí hesla
   // Obnovu hesla může vyvolat kdokoli, proto má vlastní a přísnější limit a přihlášení nezablokuje
@@ -72,8 +74,9 @@ async function dalsiKod({ ucel = 'vstup', email, heslo = null, uzivatel = null, 
   const kod = String(crypto.randomInt(1e6)).padStart(6, '0'), ted = Date.now(), otisk = sha(zadost);
   q('INSERT OR REPLACE INTO kody(zadost,ucel,email,heslo,uzivatel,jazyk,kod,plati,poslano,pokusu) VALUES(?,?,?,?,?,?,?,?,?,0)').run(otisk, ucel, email, heslo, uzivatel, jazyk, sha(otisk + kod), ted + KOD_PLATI, ted);
   // Neznámý e-mail projde stejně, jen nic nepošleme: z odpovědi se nepozná, kdo tu má účet
-  if (ucel === 'heslo' && !uzivatel) return { zadost, email };
+  if (ucel === 'heslo' && !uzivatel) { doma(`Obnova hesla: s e-mailem ${email} tu nikdo účet nemá, kód jsme neposlali.`); return { zadost, email }; }
   try { await posliKod(email, jazyk, kod, ucel); } catch (e) { console.error('Kód se nepodařilo odeslat:', e.message); throw new Chyba('E-mail s kódem se nepodařilo odeslat. Zkuste to za chvíli.', 502); }
+  doma(`Kód odeslán na ${email}.`);
   return { zadost, email };
 }
 // Railway hlavičku X-Real-IP vždy přepisuje, jinde by si ji mohl návštěvník vymyslet
