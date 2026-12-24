@@ -62,7 +62,7 @@ Katalog připraven: … názvů.
 - Druhý řádek se objeví po několika minutách, do té doby hledání nic nenajde.
 - `POZOR: Není připojený disk` znamená, že chybí krok 5.
 - Adresa `http://localhost:3000` znamená, že jste po kroku 4 aplikaci znovu nenasadili.
-- Oddělení jsou plná hned (asi 14 700 výrobků), ceny se u karet doplní, když je máte na obrazovce. Sekce „Tohle opravdu zlevnilo“ se objeví, až server přečte historii cen, tedy během prvních hodin.
+- Oddělení jsou plná hned (asi 91 tisíc výrobků), ceny se u karet doplní, když je máte na obrazovce. Sekce „Tohle opravdu zlevnilo“ se objeví, až server přečte historii cen, tedy během prvních hodin.
 
 ### V telefonu
 

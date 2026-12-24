@@ -281,8 +281,8 @@ const cenaRegalu = r => r.od ? `<span class="cena">${r.presne ? '' : `<small>${t
 // Ceny zboží, které je zrovna vidět, zjistíme samy a po dvou hodinách je znovu ověříme. Nejvýš čtyři najednou; otevřený výrobek má na serveru přednost.
 const CERSTVA = 2 * 36e5, viditelne = new Set(); let ptaSe = 0;
 const zaElementem = el => el.classList.contains('kus') ? zbozi().find(r => klicKarty(r) === el.dataset.k) : karty.get(el.dataset.k);
-const kOvereni = v => v && !v.pta && !(v.cas > Date.now() - CERSTVA) && !(v.nejde > Date.now() - 5 * 60e3);
-const videt = UKAZKA || !window.IntersectionObserver ? null : new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) viditelne.add(x.target); else viditelne.delete(x.target); dalsiCena(); }, { rootMargin: '100px' });
+const kOvereni = v => v && !v.pta && (v.presne === false || !(v.cas > Date.now() - CERSTVA)) && !(v.nejde > Date.now() - 5 * 60e3);
+const videt = UKAZKA || !window.IntersectionObserver ? null : new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) viditelne.add(x.target); else viditelne.delete(x.target); dalsiCena(); }, { rootMargin: '100px 0px 500px' });
 function prepisCenu(v) {
   for (const el of app.querySelectorAll(`[data-k="${klicKarty(v)}"]`)) {
     if (zaElementem(el) !== v) continue;

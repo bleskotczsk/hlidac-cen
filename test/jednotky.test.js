@@ -149,9 +149,9 @@ test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-zaklad-'));
   try {
     const kod = `const k = await import(${JSON.stringify(new URL('../server/katalog.js', import.meta.url).href)});
-      const n = k.naplnZaklad(), h = k.hledej('pračka bosch'), v = k.vitrina();
+      const n = await k.naplnZaklad(), h = k.hledej('pračka bosch'), v = k.vitrina();
       const d = k.hledej('kávovar delonghi').vysledky[0].kategorie;
-      console.log(JSON.stringify({ n, d, podruhe: k.naplnZaklad(), prvni: h.vysledky[0], oddeleni: v.oddeleni.length, vyber: v.oblibene, slevy: v.slevy.length, radit: k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' }).vysledky.length }));`;
+      console.log(JSON.stringify({ n, d, podruhe: await k.naplnZaklad(), prvni: h.vysledky[0], oddeleni: v.oddeleni.length, vyber: v.oblibene, slevy: v.slevy.length, radit: k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' }).vysledky.length }));`;
     const r = JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', kod], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
     assert.ok(r.n > 2000); assert.equal(r.podruhe, 0);
     assert.equal(r.prvni.kategorie, 'Pračky'); assert.match(r.d, /ávovar/);

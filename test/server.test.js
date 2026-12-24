@@ -38,6 +38,8 @@ const obchod = http.createServer((q, r) => {
   }
   if (q.url.startsWith('/api/v3/product/')) return r.end(vypadek ? '<html></html>' : JSON.stringify(vyrobekApi));
   if (q.url.startsWith('/api/v3/pricetrend/product-v3/7')) { let t = ''; q.on('data', d => t += d); q.on('end', () => r.end(q.method === 'POST' && JSON.parse(t).monthsBack === 13 && !vypadek ? JSON.stringify(trendApi) : '{}')); return; }
+  if (q.url.startsWith('/api/v1/product/404/')) { r.statusCode = 404; return r.end(); }
+  if (q.url.startsWith('/api/v1/product/8/similar?limit=300')) return r.end(JSON.stringify({ products: [['susicka-bosch-nova', 'Bosch sušička Nova', 8000], ['presny', 'Přesný', 1], ['zlevnil', 'Zlevnil', 800], ['zdrazil', 'Zdražil', 1000]].map(([s, n, c], i) => ({ productId: 21 + i, displayName: n, normalizedName: s, minPrice: c * 100, shopCount: 12, rating: 95, reviewsCount: 4, images: [{ imageUrl: '//d25-a.sdn.cz/a.png' }] })) }));
   if (q.url.startsWith('/api/v1/product/7/similar')) return r.end(vypadek ? 'x' : JSON.stringify(podobneApi));
   if (q.url === '/blok') { r.statusCode = 403; return r.end(); }
   r.setHeader('content-type', 'text/html; charset=utf-8');
@@ -309,6 +311,18 @@ test('hlídané zboží se při otevření aplikace ověří', async () => {
   const l = (await A('POST', 'hlidky/obnov')).d.find(x => x.id === w.id);
   assert.equal(l.historie.at(-1)[1], 4700); assert.ok(l.zkontrolovano > Date.now() - 1e4);
   assert.equal((await A('DELETE', 'hlidky/' + w.id)).s, 200); nej = puvodni;
+});
+test('kategorie: jeden dotaz obnoví ceny celého seznamu a přidá nové zboží', async () => {
+  const { obnovKategorii, vyrobek, hledej } = await import('../server/katalog.js'), z = s => ({ ...db.prepare('SELECT od,obchodu,kat,znacka,hod,pokles,cas,precteno FROM vyrobky WHERE slug=?').get(s) }), puvodni = nej;
+  db.prepare("INSERT INTO kategorie(nazev,vzory) VALUES('Sušičky','[404,8]')").run();
+  nej = 5000; await vyrobek('presny', null, 0); const v = db.prepare('INSERT INTO vyrobky(slug,nazev,od,obchodu,hledani,cas,precteno,pokles) VALUES(?,?,?,3,?,1,1,20)'); v.run('zlevnil', 'Zlevnil', 900, ' x'); v.run('zdrazil', 'Zdražil', 900, ' x');
+  assert.equal(await obnovKategorii('Sušičky'), 4);
+  const n = z('susicka-bosch-nova'); assert.deepEqual([n.od, n.obchodu, n.kat, n.znacka, n.hod], [8000, 12, 'Sušičky', 'Bosch', 95]);
+  assert.equal(z('presny').od, 5000, 'přesně přečtenou cenu seznam nepřepíše');
+  assert.deepEqual([z('zlevnil').od, z('zlevnil').pokles, z('zdrazil').od, z('zdrazil').pokles], [800, 20, 1000, 0]);
+  assert.deepEqual(JSON.parse(db.prepare("SELECT vzory FROM kategorie WHERE nazev='Sušičky'").get().vzory), [21, 22, 23]);
+  const h = hledej('sušička nova').vysledky.find(x => x.slug === 'susicka-bosch-nova'); assert.deepEqual([h.od, h.presne], [8000, false]);
+  nej = puvodni;
 });
 test('fronta: otevřený výrobek předběhne ceny karet', async () => {
   const { stahniJson, PREDNOST } = await import('../server/stahni.js'), poradi = [], c = (n, p) => stahniJson(`${O}/api/v3/product/f${n}/`, undefined, { p }).then(() => poradi.push(n));
