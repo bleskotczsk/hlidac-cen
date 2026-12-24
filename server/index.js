@@ -65,12 +65,15 @@ const zeSusenky = (req, jmeno) => new RegExp(`(?:^|;\\s*)${jmeno}=([\\w-]+)`).ex
 
 // --- druhý krok přihlášení: kód z e-mailu. Zapne se sám, jakmile server umí posílat poštu.
 const jeDuveryhodne = (req, uzivatel) => { const t = zeSusenky(req, 'hcz'); return !!t && !!q('SELECT 1 FROM zarizeni WHERE token=? AND uzivatel=? AND plati>?').get(sha(t), uzivatel, Date.now()); };
-async function dalsiKod({ email, heslo = null, uzivatel = null, jazyk }, zadost = crypto.randomBytes(24).toString('base64url')) {
+async function dalsiKod({ ucel = 'vstup', email, heslo = null, uzivatel = null, jazyk }, zadost = crypto.randomBytes(24).toString('base64url')) {
   // Šest kódů po pěti pokusech za hodinu: uhodnout šestimístný kód tak nejde ani se znalostí hesla
-  omez('kod:' + email, 6, 36e5);
+  // Obnovu hesla může vyvolat kdokoli, proto má vlastní a přísnější limit a přihlášení nezablokuje
+  if (ucel === 'heslo') { omez('heslo:' + email, 3, 36e5); omez('heslo-den:' + email, 6, 864e5); } else omez('kod:' + email, 6, 36e5);
   const kod = String(crypto.randomInt(1e6)).padStart(6, '0'), ted = Date.now(), otisk = sha(zadost);
-  q('INSERT OR REPLACE INTO kody(zadost,email,heslo,uzivatel,jazyk,kod,plati,poslano,pokusu) VALUES(?,?,?,?,?,?,?,?,0)').run(otisk, email, heslo, uzivatel, jazyk, sha(otisk + kod), ted + KOD_PLATI, ted);
-  try { await posliKod(email, jazyk, kod); } catch (e) { console.error('Kód se nepodařilo odeslat:', e.message); throw new Chyba('E-mail s kódem se nepodařilo odeslat. Zkuste to za chvíli.', 502); }
+  q('INSERT OR REPLACE INTO kody(zadost,ucel,email,heslo,uzivatel,jazyk,kod,plati,poslano,pokusu) VALUES(?,?,?,?,?,?,?,?,?,0)').run(otisk, ucel, email, heslo, uzivatel, jazyk, sha(otisk + kod), ted + KOD_PLATI, ted);
+  // Neznámý e-mail projde stejně, jen nic nepošleme: z odpovědi se nepozná, kdo tu má účet
+  if (ucel === 'heslo' && !uzivatel) return { zadost, email };
+  try { await posliKod(email, jazyk, kod, ucel); } catch (e) { console.error('Kód se nepodařilo odeslat:', e.message); throw new Chyba('E-mail s kódem se nepodařilo odeslat. Zkuste to za chvíli.', 502); }
   return { zadost, email };
 }
 // Railway hlavičku X-Real-IP vždy přepisuje, jinde by si ji mohl návštěvník vymyslet
@@ -78,6 +81,19 @@ const NA_RAILWAY = !!process.env.RAILWAY_PROJECT_ID;
 const ip = req => process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
   : NA_RAILWAY && req.headers['x-real-ip'] || req.socket.remoteAddress;
 
+/** Ověří kód a žádost spotřebuje. Účel hlídá, aby kód pro nové heslo nešel použít k přihlášení a naopak. */
+function overKod({ b, req }, ucel) {
+  omez('kod-ip:' + ip(req), 40, 9e5);
+  const z = sha(String(b.zadost ?? '')), r = q('SELECT * FROM kody WHERE zadost=? AND ucel=? AND plati>?').get(z, ucel, Date.now());
+  if (!r || r.pokusu >= 5) throw new Chyba('Kód už neplatí. Nechte si poslat nový.', 410);
+  q('UPDATE kody SET pokusu=pokusu+1 WHERE zadost=?').run(z);
+  // Obnova hesla pro neznámý e-mail (bez uživatele) nesmí projít ani s uhodnutým kódem
+  if (ucel === 'heslo' && !r.uzivatel || !crypto.timingSafeEqual(Buffer.from(sha(z + String(b.kod ?? '').replace(/\D/g, ''))), Buffer.from(r.kod))) throw new Chyba('Kód nesedí. Zkontrolujte ho v e-mailu.');
+  q('DELETE FROM kody WHERE zadost=?').run(z);
+  return r;
+}
+const platnyMail = v => { const e = text(v, 200).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Chyba('Zadejte platný e-mail.'); return e; };
+const noveHeslo = v => { const h = String(v ?? ''); if (h.length < 8 || h.length > 200) throw new Chyba('Heslo musí mít aspoň 8 znaků.'); return h; };
 const jazykZ = b => b.jazyk === 'en' ? 'en' : 'cs';
 function zalozUcet(email, heslo, jazyk) {
   const r = q('INSERT OR IGNORE INTO uzivatele(email,heslo,vytvoren,jazyk) VALUES(?,?,?,?)').run(email, heslo, Date.now(), jazyk);
@@ -89,10 +105,7 @@ const verejne = {
   'POST registrace': async ({ b, req, res }) => {
     if (process.env.REGISTRACE === 'vypnuta') throw new Chyba('Registrace je na tomto serveru vypnutá.', 403);
     omez('reg:' + ip(req), 10, 36e5);
-    const email = text(b.email, 200).toLowerCase(), heslo = String(b.heslo ?? '');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Chyba('Zadejte platný e-mail.');
-    if (heslo.length < 8 || heslo.length > 200) throw new Chyba('Heslo musí mít aspoň 8 znaků.');
-    const h = await hash(heslo);
+    const email = platnyMail(b.email), h = await hash(noveHeslo(b.heslo));
     // Účet vznikne, až když člověk kódem potvrdí, že e-mail je jeho
     if (mailZapnuty) {
       if (q('SELECT 1 FROM uzivatele WHERE email=?').get(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
@@ -112,19 +125,27 @@ const verejne = {
     return { ok: true };
   },
   'POST kod': ({ b, req, res }) => {
-    omez('kod-ip:' + ip(req), 40, 9e5);
-    const z = sha(String(b.zadost ?? '')), r = q('SELECT * FROM kody WHERE zadost=? AND plati>?').get(z, Date.now());
-    if (!r || r.pokusu >= 5) throw new Chyba('Kód už neplatí. Nechte si poslat nový.', 410);
-    q('UPDATE kody SET pokusu=pokusu+1 WHERE zadost=?').run(z);
-    if (!crypto.timingSafeEqual(Buffer.from(sha(z + String(b.kod ?? '').replace(/\D/g, ''))), Buffer.from(r.kod))) throw new Chyba('Kód nesedí. Zkontrolujte ho v e-mailu.');
-    q('DELETE FROM kody WHERE zadost=?').run(z);
-    const id = r.uzivatel ?? zalozUcet(r.email, r.heslo, r.jazyk);
+    const r = overKod({ b, req }, 'vstup'), id = r.uzivatel ?? zalozUcet(r.email, r.heslo, r.jazyk);
     prihlas(res, req, id);
     if (b.duveruj) {
       const t = crypto.randomBytes(32).toString('base64url');
       q('INSERT INTO zarizeni VALUES(?,?,?)').run(sha(t), id, Date.now() + DUVERA);
       susenka(res, 'hcz', t, DUVERA);
     }
+    return { ok: true };
+  },
+  'POST heslo/zapomenute': ({ b, req }) => {
+    if (!mailZapnuty) throw new Chyba('Obnova hesla zatím nefunguje, správce serveru nenastavil odesílání e-mailů.', 503);
+    omez('zapomenute:' + ip(req), 10, 36e5);
+    const email = platnyMail(b.email);
+    return dalsiKod({ ucel: 'heslo', email, uzivatel: q('SELECT id FROM uzivatele WHERE email=?').get(email)?.id, jazyk: jazykZ(b) });
+  },
+  'POST heslo/nove': async ({ b, req, res }) => {
+    // Heslo kontrolujeme první, ať krátké heslo nestojí pokus ani kód
+    const heslo = noveHeslo(b.heslo), r = overKod({ b, req }, 'heslo'), h = await hash(heslo);
+    // Kdo by byl přihlášený starým heslem, toho odhlásíme a zapomeneme i důvěryhodná zařízení
+    transakce(() => { q('UPDATE uzivatele SET heslo=? WHERE id=?').run(h, r.uzivatel); for (const t of ['relace', 'zarizeni', 'kody']) q(`DELETE FROM ${t} WHERE uzivatel=?`).run(r.uzivatel); });
+    prihlas(res, req, r.uzivatel);
     return { ok: true };
   },
   'POST kod/znovu': ({ b }) => {

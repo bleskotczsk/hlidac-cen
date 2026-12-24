@@ -58,6 +58,7 @@ test('účty', async () => {
   assert.equal((await B('POST', 'registrace', { email: 'A@b.cz', heslo: 'dlouheheslo' })).s, 409);
   assert.equal((await B('POST', 'prihlaseni', { email: 'a@b.cz', heslo: 'spatneheslo' })).s, 401);
   assert.equal((await B('POST', 'registrace', { email: 'b@b.cz', heslo: 'dlouheheslo' })).s, 200);
+  assert.equal((await klient()('POST', 'heslo/zapomenute', { email: 'a@b.cz' })).s, 503, 'bez pošty to řekneme rovnou');
 });
 let id;
 test('jazyk účtu', async () => {

@@ -731,9 +731,11 @@ const KOD = 'hc-kod';
 const cekaKod = () => { try { const k = JSON.parse(localStorage.getItem(KOD)); return k?.do > Date.now() ? k : null; } catch { return null; } };
 const ulozKod = k => { try { if (k) localStorage.setItem(KOD, JSON.stringify(k)); else localStorage.removeItem(KOD); } catch { /* bez úložiště */ } };
 function zadejKod(k) {
-  app.innerHTML = ramVstupu(`<form id="kod"><h2>${t`Zadejte kód z e-mailu`}</h2><p>${t`Poslali jsme ho na ${`<b>${esc(k.email)}</b>`}. Platí 10 minut.`}</p><label for="k-kod">${t`Šestimístný kód`}</label><input id="k-kod" class="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9]{3} ?[0-9]{3}" required>
-    <label class="prepinac"><input type="checkbox" id="k-duveruj"> ${t`Na tomto zařízení se 30 dní na kód neptat`}</label>
-    <button>${t`Potvrdit`}</button><div class="pod-form"><button type="button" class="odkaz" id="k-znovu">${t`Poslat nový kód`}</button><button type="button" class="odkaz" id="k-zpet">${t`Zpět`}</button></div><p class="pozn">${t`Nepřišel? Podívejte se i do nevyžádané pošty.`}</p></form>`);
+  // Stejná obrazovka potvrzuje přihlášení i nastavuje nové heslo
+  const obnova = k.ucel === 'heslo', mail = `<b>${esc(k.email)}</b>`;
+  app.innerHTML = ramVstupu(`<form id="kod"><h2>${obnova ? t('Nové heslo') : t('Zadejte kód z e-mailu')}</h2><p>${obnova ? t`Pokud k adrese ${mail} patří účet, poslali jsme na ni kód. Platí 10 minut.` : t`Poslali jsme ho na ${mail}. Platí 10 minut.`}</p><label for="k-kod">${t`Šestimístný kód`}</label><input id="k-kod" class="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9]{3} ?[0-9]{3}" required>
+    ${obnova ? `<input type="email" autocomplete="username" value="${esc(k.email)}" hidden><label for="k-heslo">${t`Nové heslo (aspoň 8 znaků)`}</label><input id="k-heslo" type="password" minlength="8" autocomplete="new-password" required>` : `<label class="prepinac"><input type="checkbox" id="k-duveruj"> ${t`Na tomto zařízení se 30 dní na kód neptat`}</label>`}
+    <button>${obnova ? t('Nastavit heslo') : t('Potvrdit')}</button><div class="pod-form"><button type="button" class="odkaz" id="k-znovu">${t`Poslat nový kód`}</button><button type="button" class="odkaz" id="k-zpet">${t`Zpět`}</button></div><p class="pozn">${t`Nepřišel? Podívejte se i do nevyžádané pošty.`}</p></form>`);
   const pole = $('#k-kod');
   pole.focus();
   $('#k-znovu').onclick = e => zkus(async () => { await api('POST', 'kod/znovu', { zadost: k.zadost }); ulozKod({ ...k, do: Date.now() + 6e5 }); pole.value = ''; pole.focus(); rekni(t('Poslali jsme nový kód.')); }, e.currentTarget);
@@ -742,20 +744,29 @@ function zadejKod(k) {
   $('#kod').onsubmit = e => {
     e.preventDefault(); if (bezi) return; bezi = true;
     zkus(async () => {
-      try { await api('POST', 'kod', { zadost: k.zadost, kod: pole.value, duveruj: $('#k-duveruj').checked }); } catch (x) { bezi = false; pole.select(); throw x; }
-      ulozKod(null); await start();
+      try { await api('POST', obnova ? 'heslo/nove' : 'kod', { zadost: k.zadost, kod: pole.value, ...obnova ? { heslo: $('#k-heslo').value } : { duveruj: $('#k-duveruj').checked } }); } catch (x) { bezi = false; pole.select(); throw x; }
+      ulozKod(null); await start(); if (obnova) rekni(t('Heslo je změněné. Na ostatních zařízeních jsme vás odhlásili.'));
     });
   };
 }
+const cekejNaKod = (r, k) => { const x = { ...r, ...k, do: Date.now() + 6e5 }; ulozKod(x); zadejKod(x); };
+function zapomenute(mail) {
+  app.innerHTML = ramVstupu(`<form id="obnova"><h2>${t`Zapomenuté heslo`}</h2><p>${t`Napište e-mail, se kterým jste se registrovali. Pošleme na něj kód a nastavíte si nové heslo.`}</p><label for="o-mail">${t`E-mail`}</label><input id="o-mail" type="email" autocomplete="email" value="${esc(mail)}" required>
+    <button>${t`Poslat kód`}</button><div class="pod-form"><button type="button" class="odkaz" id="o-zpet">${t`Zpět`}</button></div></form>`);
+  $('#o-mail').focus();
+  $('#o-zpet').onclick = () => { vstup(false, $('#o-mail').value); $('#v-heslo').focus(); };
+  $('#obnova').onsubmit = e => { e.preventDefault(); zkus(async () => cekejNaKod(await api('POST', 'heslo/zapomenute', { email: $('#o-mail').value, jazyk: jazyk() }), { ucel: 'heslo', novy: false }), e.submitter); };
+}
 function vstup(novy = true, mail = '') {
   app.innerHTML = ramVstupu(`<form id="vstup"><h2>${novy ? t('Vytvořit účet') : t('Přihlásit se')}</h2><label for="v-mail">${t`E-mail`}</label><input id="v-mail" type="email" autocomplete="email" value="${esc(mail)}" required><label for="v-heslo">${novy ? t`Heslo (aspoň 8 znaků)` : t`Heslo`}</label><input id="v-heslo" type="password" minlength="${novy ? 8 : 1}" autocomplete="${novy ? 'new' : 'current'}-password" required>
-    <button>${novy ? t('Začít hlídat') : t('Přihlásit se')}</button><div class="pod-form"><button type="button" class="odkaz" id="jinak">${novy ? t('Už mám účet') : t('Vytvořit nový účet')}</button><button type="button" class="odkaz jazyky" id="prepni" lang="${jazyk() === 'en' ? 'cs' : 'en'}">${jazyk() === 'en' ? 'Čeština' : 'English'}</button></div></form>`);
+    <button>${novy ? t('Začít hlídat') : t('Přihlásit se')}</button><div class="pod-form"><button type="button" class="odkaz" id="jinak">${novy ? t('Už mám účet') : t('Vytvořit nový účet')}</button>${novy ? '' : `<button type="button" class="odkaz" id="zapomenute">${t`Zapomenuté heslo`}</button>`}<button type="button" class="odkaz jazyky" id="prepni" lang="${jazyk() === 'en' ? 'cs' : 'en'}">${jazyk() === 'en' ? 'Čeština' : 'English'}</button></div></form>`);
   $('#jinak').onclick = () => { vstup(!novy, $('#v-mail').value); $('#v-mail').focus(); };
+  if (!novy) $('#zapomenute').onclick = () => zapomenute($('#v-mail').value);
   $('#prepni').onclick = e => zkus(async () => { await prepniJazyk(jazyk() === 'en' ? 'cs' : 'en'); vstup(novy, $('#v-mail').value); $('#prepni').focus(); }, e.currentTarget);
   $('#vstup').onsubmit = e => { e.preventDefault(); zkus(async () => { 
     const r = await api('POST', novy ? 'registrace' : 'prihlaseni', { email: $('#v-mail').value, heslo: $('#v-heslo').value, jazyk: jazyk() });
     if (!r.zadost) return start();
-    const k = { ...r, novy, do: Date.now() + 6e5 }; ulozKod(k); zadejKod(k);
+    cekejNaKod(r, { novy });
   }, e.submitter); };
 }
 

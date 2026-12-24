@@ -38,7 +38,9 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 
 Jakmile server umí posílat e-maily, zapne se druhý krok: po hesle přijde šestimístný kód. Platí 10 minut a snese pět pokusů, za hodinu jich na jednu adresu odejde nejvýš šest. Při registraci vznikne účet až po zadání kódu, takže nejde založit na cizí e-mail. Na označeném zařízení se aplikace 30 dní na kód neptá.
 
-Bez nastavené pošty stačí heslo. Kdyby e-maily přestaly chodit, odeberte `BREVO_KLIC` (nebo `SMTP_URL`) a přihlásíte se zase jen heslem.
+Zapomenuté heslo se obnovuje také kódem z e-mailu. Po změně hesla se účet odhlásí na všech ostatních zařízeních. Odpověď je stejná, ať účet s danou adresou existuje, nebo ne.
+
+Bez nastavené pošty stačí heslo a obnova hesla nefunguje. Kdyby e-maily přestaly chodit, odeberte `BREVO_KLIC` (nebo `SMTP_URL`) a přihlásíte se zase jen heslem.
 
 ## Jak se pozná skutečná sleva
 

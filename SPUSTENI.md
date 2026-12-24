@@ -40,7 +40,7 @@ Pak v aplikaci povolte upozornění a pošlete si zkušební.
 
 ## E-maily a přihlášení kódem
 
-Upozornění do telefonu a prohlížeče fungují bez nastavování. E-maily potřebujete na dvě věci: na přihlášení kódem a na upozornění do pošty. Railway na tarifu Hobby běžné odesílání (SMTP) blokuje, proto aplikace umí posílat přes službu **Brevo**. Zdarma je 300 e-mailů denně a vlastní doménu k tomu mít nemusíte.
+Upozornění do telefonu a prohlížeče fungují bez nastavování. E-maily potřebujete na dvě věci: na kódy (přihlášení a obnova zapomenutého hesla) a na upozornění do pošty. Railway na tarifu Hobby běžné odesílání (SMTP) blokuje, proto aplikace umí posílat přes službu **Brevo**. Zdarma je 300 e-mailů denně a vlastní doménu k tomu mít nemusíte.
 
 1. Založte si účet na [brevo.com](https://www.brevo.com).
 2. V **Settings → Senders, Domains, IPs → Senders** přidejte odesílatele se svým e-mailem a potvrďte ho kódem, který vám přijde. Bez vlastní domény uvidí příjemci adresu končící na `brevosend.com`.

@@ -75,6 +75,30 @@ test('kód vyprší, po pěti pokusech přestane platit a dá se poslat znovu', 
   for (let i = 0; i < 4; i++) assert.equal((await C('POST', 'registrace', U)).s, 200);
   assert.equal((await C('POST', 'registrace', U)).s, 429, 'nejvýš šest kódů za hodinu');
 });
+test('zapomenuté heslo: kód nastaví nové heslo a odhlásí ostatní zařízení', async () => {
+  const A = klient(), U = { email: 'e@b.cz', heslo: 'puvodniheslo' }, r = (await A('POST', 'registrace', U)).d;
+  await A('POST', 'kod', { zadost: r.zadost, kod: kod(), duveruj: true }); assert.equal((await A('GET', 'ja')).s, 200);
+  const X = klient(), o = await X('POST', 'heslo/zapomenute', { email: ' E@b.cz ' }), { zadost } = o.d;
+  assert.equal(o.s, 200); assert.match(zpravy.at(-1).subject, /kód pro nové heslo/); assert.equal((await X('GET', 'ja')).s, 401);
+  assert.equal((await X('POST', 'kod', { zadost, kod: kod() })).s, 410, 'kód pro nové heslo nepřihlásí');
+  assert.equal((await X('POST', 'heslo/nove', { zadost, kod: kod(), heslo: 'krátké' })).s, 400);
+  assert.equal((await X('POST', 'heslo/nove', { zadost, kod: jiny(kod()), heslo: 'uplnenoveheslo' })).s, 400);
+  assert.equal((await A('GET', 'ja')).s, 200, 'dokud kód nesedí, nic se nemění');
+  assert.equal((await X('POST', 'heslo/nove', { zadost, kod: kod(), heslo: 'uplnenoveheslo' })).s, 200);
+  assert.equal((await X('GET', 'ja')).d.email, 'e@b.cz'); assert.equal((await A('GET', 'ja')).s, 401, 'staré přihlášení neplatí');
+  assert.equal((await A('POST', 'prihlaseni', U)).s, 401);
+  const p = await A('POST', 'prihlaseni', { ...U, heslo: 'uplnenoveheslo' }); assert.ok(p.d.zadost, 'ani dřív důvěryhodné zařízení se kódu nevyhne');
+  assert.equal((await A('POST', 'heslo/nove', { zadost: p.d.zadost, kod: kod(), heslo: 'uplnenoveheslo' })).s, 410, 'kód pro přihlášení heslo nezmění');
+});
+test('zapomenuté heslo neprozradí, kdo má účet, a má vlastní limit', async () => {
+  const X = klient(), n = zpravy.length, r = await X('POST', 'heslo/zapomenute', { email: 'nikdo@b.cz' });
+  assert.equal(r.s, 200); assert.deepEqual(Object.keys(r.d), ['zadost', 'email']); assert.equal(zpravy.length, n, 'neznámé adrese nic nepošleme');
+  assert.equal((await X('POST', 'heslo/nove', { zadost: r.d.zadost, kod: '123456', heslo: 'uplnenoveheslo' })).s, 400);
+  assert.equal((await X('POST', 'heslo/zapomenute', { email: 'nesmysl' })).s, 400);
+  for (let i = 0; i < 2; i++) assert.equal((await X('POST', 'heslo/zapomenute', { email: 'e@b.cz' })).s, 200);
+  assert.equal((await X('POST', 'heslo/zapomenute', { email: 'e@b.cz' })).s, 429);
+  assert.equal((await X('POST', 'prihlaseni', { email: 'e@b.cz', heslo: 'uplnenoveheslo' })).s, 200, 'vyčerpaná obnova přihlášení neblokuje');
+});
 test('výpadek pošty: srozumitelná chyba a žádný účet', async () => {
   vypadek = true;
   const r = await klient()('POST', 'registrace', { email: 'd@b.cz', heslo: 'dlouheheslo' });

@@ -31,9 +31,11 @@ async function posli(komu, predmet, text) {
   if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 /** Kód je i v předmětu, aby byl vidět hned v oznámení telefonu. */
-export async function posliKod(komu, jazyk, kod) {
-  const [predmet, text] = jazyk === 'en'
-    ? [`${kod} is your HlídačCen code`, `Your HlídačCen sign-in code: ${kod}\n\nIt is valid for 10 minutes. We will never ask you for it by phone or message.\n\nIf you did not request it, ignore this email and do not share the code with anyone.`]
+export async function posliKod(komu, jazyk, kod, ucel) {
+  const [predmet, text] = ucel === 'heslo' ? jazyk === 'en'
+    ? [`${kod} is your HlídačCen password reset code`, `Code to set a new HlídačCen password: ${kod}\n\nIt is valid for 10 minutes. We will never ask you for it by phone or message.\n\nIf you did not request a new password, ignore this email. Your password stays the same.`]
+    : [`${kod} je kód pro nové heslo do HlídačCen`, `Kód pro nastavení nového hesla do HlídačCen: ${kod}\n\nPlatí 10 minut. Telefonem ani zprávou ho po vás nikdy chtít nebudeme.\n\nPokud jste o nové heslo nežádali, e-mailu si nevšímejte. Heslo zůstává stejné.`]
+    : jazyk === 'en' ? [`${kod} is your HlídačCen code`, `Your HlídačCen sign-in code: ${kod}\n\nIt is valid for 10 minutes. We will never ask you for it by phone or message.\n\nIf you did not request it, ignore this email and do not share the code with anyone.`]
     : [`${kod} je váš kód do HlídačCen`, `Kód pro přihlášení do HlídačCen: ${kod}\n\nPlatí 10 minut. Telefonem ani zprávou ho po vás nikdy chtít nebudeme.\n\nPokud jste o něj nežádali, e-mailu si nevšímejte a kód nikomu neposílejte.`];
   let cas;
   const pozde = new Promise((_, ne) => { cas = setTimeout(() => ne(new Error('Poštovní server neodpověděl včas.')), 20000); });
