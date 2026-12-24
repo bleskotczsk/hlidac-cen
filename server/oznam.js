@@ -17,8 +17,28 @@ const { RAILWAY_PUBLIC_DOMAIN } = process.env;
 export const VEREJNA_URL = (process.env.VEREJNA_URL || (RAILWAY_PUBLIC_DOMAIN ? `https://${RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000')).replace(/\/$/, '');
 webpush.setVapidDetails(process.env.KONTAKT || (VEREJNA_URL.startsWith('https:') ? VEREJNA_URL : 'mailto:spravce@example.com'), vapid.publicKey, vapid.privateKey);
 export const klicPush = vapid.publicKey;
-const posta = process.env.SMTP_URL ? nodemailer.createTransport(process.env.SMTP_URL) : null;
-export const mailZapnuty = !!posta;
+// Brevo posílá poštu přes HTTPS, takže funguje i u hostitelů, kteří blokují SMTP (Railway Hobby)
+const { SMTP_URL, BREVO_KLIC, MAIL_OD } = process.env, od = /^\s*(.*?)\s*<?([^\s<>]+@[^\s<>]+)>?\s*$/.exec(MAIL_OD ?? '');
+if (BREVO_KLIC && !od) console.error('POZOR: K BREVO_KLIC chybí MAIL_OD, e-maily se posílat nebudou.');
+const posta = !BREVO_KLIC && SMTP_URL ? nodemailer.createTransport(SMTP_URL) : null;
+export const mailZapnuty = !!posta || !!(BREVO_KLIC && od);
+async function posli(komu, predmet, text) {
+  if (posta) return posta.sendMail({ from: MAIL_OD || 'HlídačCen <hlidac@localhost>', to: komu, subject: predmet, text });
+  const r = await fetch(`${process.env.BREVO_URL || 'https://api.brevo.com'}/v3/smtp/email`, {
+    method: 'POST', headers: { 'api-key': BREVO_KLIC, 'content-type': 'application/json', accept: 'application/json' }, signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ sender: { name: od[1] || 'HlídačCen', email: od[2] }, to: [{ email: komu }], subject: predmet, textContent: text }),
+  });
+  if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
+}
+/** Kód je i v předmětu, aby byl vidět hned v oznámení telefonu. */
+export async function posliKod(komu, jazyk, kod) {
+  const [predmet, text] = jazyk === 'en'
+    ? [`${kod} is your HlídačCen code`, `Your HlídačCen sign-in code: ${kod}\n\nIt is valid for 10 minutes. We will never ask you for it by phone or message.\n\nIf you did not request it, ignore this email and do not share the code with anyone.`]
+    : [`${kod} je váš kód do HlídačCen`, `Kód pro přihlášení do HlídačCen: ${kod}\n\nPlatí 10 minut. Telefonem ani zprávou ho po vás nikdy chtít nebudeme.\n\nPokud jste o něj nežádali, e-mailu si nevšímejte a kód nikomu neposílejte.`];
+  let cas;
+  const pozde = new Promise((_, ne) => { cas = setTimeout(() => ne(new Error('Poštovní server neodpověděl včas.')), 20000); });
+  try { await Promise.race([posli(komu, predmet, text), pozde]); } finally { clearTimeout(cas); }
+}
 
 // Adresu odběru posílá prohlížeč, takže i pro ni platí zákaz vnitřní sítě
 const agent = new https.Agent({ lookup });
@@ -45,7 +65,7 @@ export async function oznam(uzivatel, hlidka, nadpis, text) {
   const u = q('SELECT email,mail,jazyk FROM uzivatele WHERE id=?').get(uzivatel);
   await Promise.all([
     push(uzivatel, { nadpis, text, url: `/#w-${hlidka}`, tag: `w-${hlidka}` }),
-    posta && u.mail && posta.sendMail({ from: process.env.MAIL_OD || 'HlídačCen <hlidac@localhost>', to: u.email, subject: vJazyce(u, nadpis), text: `${vJazyce(u, text)}\n\n${VEREJNA_URL}/#w-${hlidka}` })
+    mailZapnuty && u.mail && posli(u.email, vJazyce(u, nadpis), `${vJazyce(u, text)}\n\n${VEREJNA_URL}/#w-${hlidka}`)
       .catch(e => console.error('E-mail selhal:', e.message)),
   ]);
 }

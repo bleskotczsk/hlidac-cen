@@ -25,11 +25,20 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 | Proměnná | Význam |
 |---|---|
 | `VEREJNA_URL` | Veřejná adresa, např. `https://hlidac.example.cz`. S HTTPS zapne i zabezpečené cookies. Na Railway se doplní sama. |
-| `SMTP_URL`, `MAIL_OD` | Zapne upozornění e-mailem, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
+| `BREVO_KLIC`, `MAIL_OD` | Zapne e-maily přes službu Brevo: upozornění i přihlášení kódem. Funguje i tam, kde je SMTP zakázané. `MAIL_OD` je odesílatel, např. `HlídačCen <hlidac@example.cz>`. |
+| `SMTP_URL`, `MAIL_OD` | Totéž přes vlastní poštovní server, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
 | `INTERVAL_HODIN` | Jak často kontrolovat ceny. Výchozí 6. |
 | `REGISTRACE=vypnuta` | Zakáže nové účty. |
 | `ZA_PROXY=1` | Nastavte jen za vlastní reverzní proxy, která doplňuje `X-Forwarded-For`. |
 | `PORT`, `DATA_DIR`, `KONTAKT`, `USER_AGENT` | Port, složka dat, kontakt pro push služby (`mailto:…`), označení robota. |
+
+## Přihlášení
+
+Účet je e-mail a heslo. V databázi je jen otisk hesla (scrypt s náhodnou solí), přihlášení drží cookie, na kterou skripty stránky nedosáhnou.
+
+Jakmile server umí posílat e-maily, zapne se druhý krok: po hesle přijde šestimístný kód. Platí 10 minut a snese pět pokusů, za hodinu jich na jednu adresu odejde nejvýš šest. Při registraci vznikne účet až po zadání kódu, takže nejde založit na cizí e-mail. Na označeném zařízení se aplikace 30 dní na kód neptá.
+
+Bez nastavené pošty stačí heslo. Kdyby e-maily přestaly chodit, odeberte `BREVO_KLIC` (nebo `SMTP_URL`) a přihlásíte se zase jen heslem.
 
 ## Jak se pozná skutečná sleva
 

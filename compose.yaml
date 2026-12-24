@@ -7,6 +7,7 @@ services:
       VEREJNA_URL: https://${DOMENA:?Doplňte DOMENA do souboru .env}
       ZA_PROXY: "1"
       REGISTRACE: ${REGISTRACE:-}
+      BREVO_KLIC: ${BREVO_KLIC:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_OD: ${MAIL_OD:-}
     volumes:

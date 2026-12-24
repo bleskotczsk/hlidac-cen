@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS upozorneni(id INTEGER PRIMARY KEY, uzivatel INTEGER N
 CREATE TABLE IF NOT EXISTS vyrobky(slug TEXT PRIMARY KEY, nazev TEXT NOT NULL, obrazek TEXT, od REAL, obchodu INTEGER NOT NULL DEFAULT 0, hledani TEXT NOT NULL, kategorie TEXT NOT NULL DEFAULT '', cas INTEGER NOT NULL, precteno INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS obchody(klic TEXT PRIMARY KEY, web TEXT, hledani TEXT, cas INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS odkazy(klic TEXT PRIMARY KEY, url TEXT NOT NULL, druh TEXT NOT NULL, cas INTEGER NOT NULL);
+-- Rozdělané přihlášení nebo registrace, které čeká na kód z e-mailu. Žádost i kód jsou uložené jen jako otisk.
+CREATE TABLE IF NOT EXISTS kody(zadost TEXT PRIMARY KEY, email TEXT NOT NULL, heslo TEXT, uzivatel INTEGER REFERENCES uzivatele ON DELETE CASCADE, jazyk TEXT NOT NULL,
+  kod TEXT NOT NULL, plati INTEGER NOT NULL, poslano INTEGER NOT NULL, pokusu INTEGER NOT NULL DEFAULT 0);
+-- Zařízení, na kterých se 30 dní na kód neptáme
+CREATE TABLE IF NOT EXISTS zarizeni(token TEXT PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, plati INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS odbery(endpoint TEXT PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, data TEXT NOT NULL);
 `);
 // Doplnění sloupců do databází ze starší verze

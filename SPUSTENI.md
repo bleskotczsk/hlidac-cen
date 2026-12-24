@@ -38,11 +38,18 @@ Katalog připraven: … názvů.
 
 Pak v aplikaci povolte upozornění a pošlete si zkušební.
 
-## Upozornění e-mailem
+## E-maily a přihlášení kódem
 
-Upozornění do telefonu a prohlížeče fungují bez nastavování. Pro e-mail přidejte proměnné `SMTP_URL` (například `smtps://uzivatel:heslo@smtp.example.cz`) a `MAIL_OD`.
+Upozornění do telefonu a prohlížeče fungují bez nastavování. E-maily potřebujete na dvě věci: na přihlášení kódem a na upozornění do pošty. Railway na tarifu Hobby běžné odesílání (SMTP) blokuje, proto aplikace umí posílat přes službu **Brevo**. Zdarma je 300 e-mailů denně a vlastní doménu k tomu mít nemusíte.
 
-Railway odesílání přes SMTP povoluje až od tarifu Pro. Na Hobby proto e-maily odcházet nebudou.
+1. Založte si účet na [brevo.com](https://www.brevo.com).
+2. V **Settings → Senders, Domains, IPs → Senders** přidejte odesílatele se svým e-mailem a potvrďte ho kódem, který vám přijde. Bez vlastní domény uvidí příjemci adresu končící na `brevosend.com`.
+3. V nastavení účtu Brevo vytvořte **API klíč**.
+4. Na Railway ve **Variables** přidejte `BREVO_KLIC` (klíč) a `MAIL_OD` (například `HlídačCen <vas@email.cz>`, stejná adresa jako v kroku 2) a změnu nasaďte.
+
+Od té chvíle chce registrace i přihlášení kód z e-mailu. Nejlepší je nastavit to dřív, než si založíte účet: kdo už účet má, dostane kód na adresu, se kterou se registroval. Kdyby e-maily přestaly chodit, proměnnou `BREVO_KLIC` smažte a přihlásíte se jen heslem.
+
+S vlastním poštovním serverem použijte místo klíče `SMTP_URL` (například `smtps://uzivatel:heslo@smtp.example.cz`).
 
 Hesla a tokeny patří jen do proměnných hostitele, nikdy do repozitáře.
 
@@ -54,7 +61,7 @@ Potřebujete server s Dockerem, volné porty 80 a 443 a doménu, která na serve
 DOMENA=hlidac.example.cz
 ```
 
-Do stejného souboru patří i `REGISTRACE`, `SMTP_URL` a `MAIL_OD`. Pak spusťte:
+Do stejného souboru patří i `REGISTRACE`, `BREVO_KLIC`, `SMTP_URL` a `MAIL_OD`. Pak spusťte:
 
 ```bash
 docker compose up -d --build

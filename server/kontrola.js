@@ -76,7 +76,7 @@ export function spustPlanovac() {
     if (zaneprazdnen) return;
     zaneprazdnen = true;
     try {
-      q('DELETE FROM relace WHERE plati<?').run(Date.now());
+      for (const t of ['relace', 'zarizeni', 'kody']) q(`DELETE FROM ${t} WHERE plati<?`).run(Date.now() - (t === 'kody' ? HOD : 0));
       await Promise.all(q("SELECT * FROM polozky WHERE dalsi<=? AND zdroj<>'let' ORDER BY dalsi LIMIT 100").all(Date.now()).map(zkontroluj));
     } catch (e) { console.error('Plánovač:', e); } finally { zaneprazdnen = false; }
   };

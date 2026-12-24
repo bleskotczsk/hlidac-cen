@@ -10,12 +10,12 @@ import { vytahni, najdiKotvu } from './extract.js';
 import { hledej, vyrobek, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
-import { klicPush, mailZapnuty, push, VEREJNA_URL } from './oznam.js';
+import { klicPush, mailZapnuty, posliKod, push, VEREJNA_URL } from './oznam.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const scrypt = promisify(crypto.scrypt), gzip = promisify(zlib.gzip), brotli = promisify(zlib.brotliCompress);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const ROK = 180 * 864e5, MAX_HLIDEK = 200;
+const ROK = 180 * 864e5, MAX_HLIDEK = 200, KOD_PLATI = 6e5, DUVERA = 30 * 864e5;
 
 async function hash(heslo, sul = crypto.randomBytes(16).toString('hex')) {
   return `${sul}:${(await scrypt(heslo, sul, 32)).toString('hex')}`;
@@ -58,13 +58,32 @@ const hlidka = (u, id) => {
 function prihlas(res, req, uzivatel) {
   const t = crypto.randomBytes(32).toString('base64url');
   q('INSERT INTO relace VALUES(?,?,?)').run(sha(t), uzivatel, Date.now() + ROK);
-  const s = VEREJNA_URL.startsWith('https:') ? '; Secure' : '';
-  res.setHeader('set-cookie', `hc=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ROK / 1000}${s}`);
+  susenka(res, 'hc', t, ROK);
+}
+const susenka = (res, jmeno, hodnota, doba) => res.appendHeader('set-cookie', `${jmeno}=${hodnota}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${doba / 1000}${VEREJNA_URL.startsWith('https:') ? '; Secure' : ''}`);
+const zeSusenky = (req, jmeno) => new RegExp(`(?:^|;\\s*)${jmeno}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
+
+// --- druhý krok přihlášení: kód z e-mailu. Zapne se sám, jakmile server umí posílat poštu.
+const jeDuveryhodne = (req, uzivatel) => { const t = zeSusenky(req, 'hcz'); return !!t && !!q('SELECT 1 FROM zarizeni WHERE token=? AND uzivatel=? AND plati>?').get(sha(t), uzivatel, Date.now()); };
+async function dalsiKod({ email, heslo = null, uzivatel = null, jazyk }, zadost = crypto.randomBytes(24).toString('base64url')) {
+  // Šest kódů po pěti pokusech za hodinu: uhodnout šestimístný kód tak nejde ani se znalostí hesla
+  omez('kod:' + email, 6, 36e5);
+  const kod = String(crypto.randomInt(1e6)).padStart(6, '0'), ted = Date.now(), otisk = sha(zadost);
+  q('INSERT OR REPLACE INTO kody(zadost,email,heslo,uzivatel,jazyk,kod,plati,poslano,pokusu) VALUES(?,?,?,?,?,?,?,?,0)').run(otisk, email, heslo, uzivatel, jazyk, sha(otisk + kod), ted + KOD_PLATI, ted);
+  try { await posliKod(email, jazyk, kod); } catch (e) { console.error('Kód se nepodařilo odeslat:', e.message); throw new Chyba('E-mail s kódem se nepodařilo odeslat. Zkuste to za chvíli.', 502); }
+  return { zadost, email };
 }
 // Railway hlavičku X-Real-IP vždy přepisuje, jinde by si ji mohl návštěvník vymyslet
 const NA_RAILWAY = !!process.env.RAILWAY_PROJECT_ID;
 const ip = req => process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
   : NA_RAILWAY && req.headers['x-real-ip'] || req.socket.remoteAddress;
+
+const jazykZ = b => b.jazyk === 'en' ? 'en' : 'cs';
+function zalozUcet(email, heslo, jazyk) {
+  const r = q('INSERT OR IGNORE INTO uzivatele(email,heslo,vytvoren,jazyk) VALUES(?,?,?,?)').run(email, heslo, Date.now(), jazyk);
+  if (!r.changes) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
+  return Number(r.lastInsertRowid);
+}
 
 const verejne = {
   'POST registrace': async ({ b, req, res }) => {
@@ -74,9 +93,12 @@ const verejne = {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Chyba('Zadejte platný e-mail.');
     if (heslo.length < 8 || heslo.length > 200) throw new Chyba('Heslo musí mít aspoň 8 znaků.');
     const h = await hash(heslo);
-    const r = q('INSERT OR IGNORE INTO uzivatele(email,heslo,vytvoren) VALUES(?,?,?)').run(email, h, Date.now());
-    if (!r.changes) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
-    prihlas(res, req, Number(r.lastInsertRowid));
+    // Účet vznikne, až když člověk kódem potvrdí, že e-mail je jeho
+    if (mailZapnuty) {
+      if (q('SELECT 1 FROM uzivatele WHERE email=?').get(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
+      return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) });
+    }
+    prihlas(res, req, zalozUcet(email, h, jazykZ(b)));
     return { ok: true };
   },
   'POST prihlaseni': async ({ b, req, res }) => {
@@ -85,8 +107,31 @@ const verejne = {
     const u = q('SELECT id,heslo FROM uzivatele WHERE email=?').get(email);
     const ok = await hesloSedi(heslo, u?.heslo ?? await hash('x'));
     if (!u || !ok) throw new Chyba('E-mail nebo heslo nesedí.', 401);
+    if (mailZapnuty && !jeDuveryhodne(req, u.id)) return dalsiKod({ email, uzivatel: u.id, jazyk: jazykZ(b) });
     prihlas(res, req, u.id);
     return { ok: true };
+  },
+  'POST kod': ({ b, req, res }) => {
+    omez('kod-ip:' + ip(req), 40, 9e5);
+    const z = sha(String(b.zadost ?? '')), r = q('SELECT * FROM kody WHERE zadost=? AND plati>?').get(z, Date.now());
+    if (!r || r.pokusu >= 5) throw new Chyba('Kód už neplatí. Nechte si poslat nový.', 410);
+    q('UPDATE kody SET pokusu=pokusu+1 WHERE zadost=?').run(z);
+    if (!crypto.timingSafeEqual(Buffer.from(sha(z + String(b.kod ?? '').replace(/\D/g, ''))), Buffer.from(r.kod))) throw new Chyba('Kód nesedí. Zkontrolujte ho v e-mailu.');
+    q('DELETE FROM kody WHERE zadost=?').run(z);
+    const id = r.uzivatel ?? zalozUcet(r.email, r.heslo, r.jazyk);
+    prihlas(res, req, id);
+    if (b.duveruj) {
+      const t = crypto.randomBytes(32).toString('base64url');
+      q('INSERT INTO zarizeni VALUES(?,?,?)').run(sha(t), id, Date.now() + DUVERA);
+      susenka(res, 'hcz', t, DUVERA);
+    }
+    return { ok: true };
+  },
+  'POST kod/znovu': ({ b }) => {
+    const zadost = String(b.zadost ?? ''), r = q('SELECT * FROM kody WHERE zadost=? AND plati>?').get(sha(zadost), Date.now() - 36e5);
+    if (!r) throw new Chyba('Přihlášení vypršelo. Zadejte e-mail a heslo znovu.', 410);
+    if (Date.now() - r.poslano < 3e4) throw new Chyba('Nový kód pošleme nejdřív za půl minuty.', 429);
+    return dalsiKod(r, zadost);
   },
 };
 
@@ -285,7 +330,7 @@ export const server = http.createServer(async (req, res) => {
     const ctx = { req, res, id, dotaz: cela.searchParams, b: req.method === 'GET' ? {} : await telo(req) };
     let f = Object.hasOwn(verejne, k) && verejne[k];
     if (!f) {
-      const t = /(?:^|;\s*)hc=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
+      const t = zeSusenky(req, 'hc');
       ctx.token = t && sha(t);
       ctx.u = t && q('SELECT u.* FROM relace r JOIN uzivatele u ON u.id=r.uzivatel WHERE r.token=? AND r.plati>?').get(ctx.token, Date.now());
       if (!ctx.u && k === 'GET koupit') { res.writeHead(302, { location: '/', 'cache-control': 'no-store' }).end(); return; }

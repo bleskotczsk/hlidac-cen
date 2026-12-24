@@ -5,7 +5,7 @@ export function vety() {
   const V = new Set(ODDELENI.map(o => o.nazev));
   for (const f of ['app.js', 'cena.js', 'graf.js']) {
     const s = fs.readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
-    for (const m of s.matchAll(/\b(?:t|preklad)`/g)) {
+    for (const m of s.matchAll(/(?<![\p{L}\d_$])(?:t|preklad)`/gu)) {
       let i = m.index + m[0].length, k = '', n = 0;
       while (s[i] !== '`') {
         if (s[i] === '$' && s[i + 1] === '{') { let h = 1; i += 2; while (h) { if (s[i] === '{') h++; else if (s[i] === '}') h--; i++; } k += `{${n++}}`; } else k += s[i++];
