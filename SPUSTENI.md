@@ -6,11 +6,11 @@ Popisky tlačítek na Railway se mohou časem trochu lišit.
 
 ## Railway krok za krokem
 
-1. **Účet.** Na [railway.com](https://railway.com) se přihlaste přes GitHub a zvolte tarif Hobby.
+1. **Účet.** Na [railway.com](https://railway.com) se přihlaste přes GitHub a zvolte tarif Hobby. Zkušební tarif nestačí: má disk jen 0,5 GB a ten by se při týdenní obnově katalogu zaplnil.
 2. **Projekt.** Klikněte na **New Project**, vyberte nasazení z GitHubu a repozitář `hlidac-cen`. Když v seznamu není, povolte k němu Railway přístup v nastavení propojení s GitHubem (repozitář je soukromý). Railway najde `Dockerfile` a aplikaci sestaví.
 3. **Region.** V nastavení služby (**Settings**) zvolte Evropu, Amsterdam. Udělejte to před připojením disku, pozdější přesun znamená výpadek.
 4. **Adresa.** V **Settings → Networking** klikněte na **Generate Domain**. Když se zeptá na port, nechte ten nabízený.
-5. **Disk.** Na ploše projektu klikněte pravým tlačítkem, vytvořte **Volume**, připojte ho ke službě a jako cestu (mount path) zadejte `/data`. **Bez disku se účty a historie cen při každém nasazení smažou.**
+5. **Disk.** V **Settings** služby najděte část **Volumes** a klikněte na **Add Volume** (jde to i pravým tlačítkem na ploše projektu). Jako cestu (**Mount Path**) zadejte `/data`. **Bez disku se účty a historie cen při každém nasazení smažou.**
 6. **Nasazení.** Potvrďte změny (**Deploy**). Pokud se nové nasazení nespustí samo, zvolte u posledního nasazení **Redeploy**.
 7. **Účet v aplikaci.** Otevřete vygenerovanou adresu a zaregistrujte se.
 8. **Zavřít registraci.** Ve **Variables** přidejte `REGISTRACE` s hodnotou `vypnuta` a změnu nasaďte. Bez přihlášení se do aplikace nikdo nedostane, takže ji budete používat jen vy a ti, kdo se stihli zaregistrovat.
