@@ -72,6 +72,8 @@ async function proved(p) {
 }
 
 export function spustPlanovac() {
+  // Verze 20 doma omylem odmítala všechny adresy a kontroly kvůli tomu odkládala až o dny. Takové položky zkontrolujeme hned.
+  q("UPDATE polozky SET dalsi=?, chyba=NULL, chyb=0 WHERE chyba='Tuhle adresu nelze sledovat.' AND dalsi IS NOT NULL").run(Date.now());
   let zaneprazdnen = false;
   const kolo = async () => {
     if (zaneprazdnen) return;

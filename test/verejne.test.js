@@ -52,6 +52,26 @@ test('ověření adresy: uzná jen vlastní odpověď přes tunel a domácí sí
   } finally { globalThis.fetch = puvodni; }
   assert.equal((await (await fetch(`${Z}/api/adresa?overeni=hadam`, { headers: zvenku('1.1.1.1') })).json()).overeno, false);
 });
+test('domácí síť jako ve Windows: internet zůstane dostupný, vlastní síť ne', async () => {
+  const { jeDomaci, lookup, overUrl, zapamatujSvou } = await import('../server/stahni.js'), { default: dns } = await import('node:dns'), puvodni = [os.networkInterfaces, dns.lookup];
+  const a = (address, p) => ({ address, family: address.includes(':') ? 'IPv6' : 'IPv4', cidr: p == null ? null : `${address}/${p}` });
+  // Smyčka ::1, místní adresa se jménem karty, IPv6 od poskytovatele, VPN s nesmyslným rozsahem a adresa bez masky
+  os.networkInterfaces = () => ({ 'Wi-Fi': [a('fe80::1c2b:3a4d:5e6f:7788%12', 64), a('192.168.0.206', 24), a('2a00:1028:83a0:1::5', 64), a('2a00:1028:83a0:1::77', 128)], 'Loopback Pseudo-Interface 1': [a('::1', 128), a('127.0.0.1', 8)], VPN: [a('10.8.0.2', 0), a('25.1.2.3', 0), a('fd00::1', 8)], Teredo: [a('2001:0:1::1', 32)], jina: [a('81.2.69.160')] });
+  const dotaz = ip => new Promise(r => { dns.lookup = (h, o, cb) => cb(null, [{ address: ip, family: ip.includes(':') ? 6 : 4 }]); lookup('www.zbozi.cz', {}, (e, adresa) => r(e ? e.message : adresa)); });
+  try {
+    zapamatujSvou('93.184.216.34'); // seznam domácích adres se sestaví znovu
+    for (const ip of ['77.75.77.222', '8.8.8.8', '25.9.9.9', '2a02:598:a::79:222', '2606:4700::1111', '2a00:1028:83a0:2::5']) { assert.equal(jeDomaci(ip), false, ip); assert.equal(await dotaz(ip), ip); }
+    for (const ip of ['93.184.216.34', '25.1.2.3', '81.2.69.160', '2a00:1028:83a0:1::9', '192.168.0.1', '10.8.0.1', '127.0.0.1', '::1', 'fe80::1', 'fd00::2', '::ffff:93.184.216.34']) assert.match(await dotaz(ip), /nelze sledovat/, ip);
+    overUrl('https://www.zbozi.cz/vyrobek/apple-macbook-pro/'); overUrl('http://77.75.77.222/');
+  } finally { [os.networkInterfaces, dns.lookup] = puvodni; zapamatujSvou('93.184.216.34'); }
+});
+test('plánovač: kontroly odložené chybou verze 20 proběhnou hned', async () => {
+  const { db } = await import('../server/db.js'), { spustPlanovac } = await import('../server/kontrola.js'), pozdeji = Date.now() + 3 * 864e5;
+  const vloz = (klic, dalsi, chyba) => db.prepare("INSERT INTO polozky(klic,zdroj,url,nazev,dalsi,chyba,chyb) VALUES(?,'let','https://www.example.com/',?,?,?,3)").run(klic, klic, dalsi, chyba);
+  vloz('p1', pozdeji, 'Tuhle adresu nelze sledovat.'); vloz('p2', pozdeji, 'Stránka už neexistuje.'); vloz('p3', null, 'Tuhle adresu nelze sledovat.');
+  spustPlanovac(); const p = k => db.prepare('SELECT dalsi,chyba,chyb FROM polozky WHERE klic=?').get(k);
+  assert.ok(p('p1').dalsi <= Date.now() && p('p1').chyba === null && p('p1').chyb === 0); assert.equal(p('p2').dalsi, pozdeji); assert.equal(p('p3').dalsi, null);
+});
 test('veřejná adresa: aplikace ji zná, http převede na https, údaje a robots jsou dostupné', async () => {
   assert.equal((await (await fetch(Z + '/api/adresa')).json()).verejna, null);
   nastavAdresu(ADRESA + '/'); assert.equal((await (await fetch(Z + '/api/adresa')).json()).verejna, ADRESA);

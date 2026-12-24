@@ -27,12 +27,19 @@ export const zapamatujSvou = ip => { if (net.isIP(ip)) { mojeAdresy.delete(ip); 
 export function jeDomaci(ip) {
   if (process.env.DOMA !== '1') return false;
   if (domaci.do < Date.now()) {
-    const l = new net.BlockList(), pridej = (a, p) => { const v6 = net.isIPv6(a); try { l.addSubnet(a, p ?? (v6 ? 64 : 32), v6 ? 'ipv6' : 'ipv4'); } catch { /* neobvyklý zápis adresy */ } };
-    for (const x of Object.values(os.networkInterfaces()).flat()) pridej(x.address, x.family === 'IPv6' ? Math.min(64, Number(x.cidr?.split('/')[1] ?? 64)) : Number(x.cidr?.split('/')[1] ?? 32));
+    // Jen veřejné adresy, vnitřní zakazuje jeVnitrni. Každý druh má vlastní seznam: rozsah kolem ::1 by v tom společném zakázal i všechny adresy IPv4.
+    const l = { ipv4: new net.BlockList(), ipv6: new net.BlockList() };
+    const pridej = (a, p) => {
+      a = a.split('%')[0]; const druh = { 4: 'ipv4', 6: 'ipv6' }[net.isIP(a)]; if (!druh || jeVnitrni(a)) return;
+      // IPv6 dostává domácnost po celých /64 a víc. Nesmyslně velký rozsah (VPN) by zakázal kus internetu, tam stačí samotná adresa.
+      l[druh].addSubnet(a, druh === 'ipv6' ? p >= 48 && p < 64 ? p : 64 : p >= 16 ? p : 32, druh);
+    };
+    for (const x of Object.values(os.networkInterfaces()).flat()) pridej(x.address, Number(x.cidr?.split('/')[1]));
     for (const a of mojeAdresy.keys()) pridej(a);
     domaci = { do: Date.now() + 60e3, l };
   }
-  return domaci.l.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4');
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1] ?? ip;
+  return net.isIPv6(v4) ? domaci.l.ipv6.check(v4, 'ipv6') : domaci.l.ipv4.check(v4, 'ipv4');
 }
 const zakazana = ip => jeVnitrni(ip) || jeDomaci(ip);
 
