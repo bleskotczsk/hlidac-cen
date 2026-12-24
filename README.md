@@ -93,6 +93,10 @@ Hledání jde nejdřív po známém zboží v paměti. Velký katalog se 4 milio
 
 Po kliknutí na barvu nebo paměť se hned změní název, fotka a cena „od“, které už stránka zná. Nabídky obchodů dorazí vzápětí. Variantu, na kterou člověk najede myší, si stránka načte předem, pár dalších potichu na konci fronty. Načtené si pamatuje 5 minut. Když se varianta nenačte, vrátí se ta předchozí.
 
+### Aktualizace stránky
+
+Server připisuje k adresám skriptů a stylů značku verze (`app.js?v=24-…`), takže si je prohlížeč může nechat natrvalo a po aktualizaci přesto dostane nové. Číslo verze je dole v Nastavení.
+
 ### Graf vývoje ceny
 
 Graf má vlastní dotaz (`POST /api/historie`) s předností před cenami karet a nečeká na podobné zboží. Záznamy se ukládají do tabulky `trendy`, takže podruhé je graf hned a nové dny se doplní na pozadí. Pro zboží z úvodní stránky se historie připravuje dopředu, nejvýš jednou za tři dny.

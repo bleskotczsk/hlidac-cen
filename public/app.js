@@ -6,8 +6,8 @@ import { skupiny, pameti, podleDotazu, nazevVarianty } from './varianty.js';
 import { PRAZDNY, HODNOCENI, OBCHODU, kolik, doAdresy, zAdresy, zDotazu } from './filtr.js';
 import { t, sklon, misto, jazyk, nastavJazyk, ulozJazyk, ulozenyJazyk, preloz, naCesky, tKategorie, tBarva } from './jazyk.js';
 
-const UKAZKA = document.documentElement.dataset.ukazka !== undefined;
-const { api: zdroj, obrazek } = await import(UKAZKA ? './demo.js' : './api.js');
+const UKAZKA = document.documentElement.dataset.ukazka !== undefined, VERZE = document.documentElement.dataset.verze;
+const { api: zdroj, obrazek, zastarala } = await import(UKAZKA ? './demo.js' : './api.js');
 const api = (...a) => zdroj(...a).catch(e => { e.message = preloz(e.message); throw e; });
 zapniObrazky(obrazek);
 const $ = (s, v = document) => v?.querySelector(s) ?? null, app = $('#app'), dlg = $('#pridat');
@@ -898,7 +898,7 @@ async function nastaveni() {
     ${UKAZKA ? `<section><h2>${t`Ukázková data`}</h2><p>${t`Vrátí původní položky a smaže vaše změny.`}</p><button id="obnovit">${t`Obnovit ukázku`}</button></section>` : `
     ${ja.adresa ? `<section><h2>${t`Adresa na internetu`}</h2><p><a href="${esc(ja.adresa)}">${esc(ja.adresa.replace('https://', ''))}</a></p><p class="pozn">${t`Funguje, dokud běží počítač, na kterém je aplikace spuštěná.`}</p></section>` : ''}
     <section><h2>${t`E-mail`}</h2>${ja.mailZapnuty ? `<label class="prepinac"><input type="checkbox" id="mail"${ja.mail ? ' checked' : ''}> ${t`Posílat upozornění i na e-mail`}</label>` : `<p>${t`Správce serveru zatím odesílání e-mailů nenastavil.`}</p>`}</section>
-    <section><h2>${t`Účet`}</h2>${ja.mailZapnuty ? `<p>${t`Přihlášení potvrzujete kódem, který vám pošleme na e-mail.`}</p>` : ''}<p><a href="/soukromi">${t`Osobní údaje`}</a></p><button id="odhlasit">${t`Odhlásit se`}</button><form id="zrusit"><label for="z-heslo">${t`Zrušení účtu smaže všechna vaše data. Potvrďte heslem.`}</label><input type="password" id="z-heslo" autocomplete="current-password"><button class="druhy">${t`Zrušit účet`}</button></form></section>`}</div></main>`;
+    <section><h2>${t`Účet`}</h2>${ja.mailZapnuty ? `<p>${t`Přihlášení potvrzujete kódem, který vám pošleme na e-mail.`}</p>` : ''}<p><a href="/soukromi">${t`Osobní údaje`}</a></p><button id="odhlasit">${t`Odhlásit se`}</button><form id="zrusit"><label for="z-heslo">${t`Zrušení účtu smaže všechna vaše data. Potvrďte heslem.`}</label><input type="password" id="z-heslo" autocomplete="current-password"><button class="druhy">${t`Zrušit účet`}</button></form></section>`}</div>${VERZE ? `<p class="pozn verze">${t`Verze aplikace: ${VERZE}`}</p>` : ''}</main>`;
   napojHledani();
   app.querySelectorAll('[data-vzh]').forEach(b => b.onclick = () => {
     const d = document.documentElement, r = b.getBoundingClientRect();
@@ -1080,6 +1080,7 @@ let krok = 0;
 try { history.scrollRestoration = 'manual'; } catch { /* nic */ }
 addEventListener('scroll', () => { if (krok) pozice.set(krok, scrollY); }, { passive: true });
 addEventListener('hashchange', e => {
+  if (zastarala?.()) { location.reload(); return; }
   odkud = new URL(e.oldURL).hash; krok = 0;
   if (document.startViewTransition && !klidne.matches && !document.hidden) { const p = prechod = document.startViewTransition(() => { ukaz(); }); for (const s of [p.ready, p.finished, p.updateCallbackDone]) s.catch(() => {}); } else ukaz();
 });
@@ -1159,7 +1160,7 @@ document.addEventListener('visibilitychange', async () => {
   if ((stavHlidek() !== pred || ja.neprectene !== neprectene) && !dlg.open && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) && !/^#(nast|v-|k-|hledat)/.test(location.hash)) ukaz();
   overHlidane();
 });
-if (!UKAZKA && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if (!UKAZKA && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js' + new URL(import.meta.url).search).catch(() => {});
 // ---------- pohyb
 /** Uloží volbu a hned ukáže, že platí: to, co je vidět, znovu přijede. */
 function zapniPohyb(v) {

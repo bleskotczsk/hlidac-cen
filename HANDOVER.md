@@ -1,6 +1,6 @@
 # Předání projektu HlídačCen
 
-Stav k 24. 12. 2026, verze 23. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
+Stav k 24. 12. 2026, verze 24. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
 
 ## Ve zkratce
 
@@ -19,11 +19,15 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Zveřejnění přes Cloudflare Tunnel | Majitel potvrdil, že funguje |
 | Verze 21: oprava načítání cen | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
 | Verze 22: rychlejší fotky a přepínání variant, recenze s výběrem, víc registrací za hodinu | Majitel hlásil, že recenze nefungují a graf se načítá dlouho |
-| Verze 23: recenze u výrobků jen s hvězdičkami, rychlý graf | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
+| Verze 23: recenze u výrobků jen s hvězdičkami, rychlý graf | Majitel poslal snímek, na kterém odkaz „Přečíst recenze“ chybí. Zobrazovala se mu tedy stará stránka |
+| Verze 24: po aktualizaci se nová stránka ukáže hned, číslo verze je v Nastavení | Poslaná jako ZIP, **majitel ji zatím nepotvrdil** |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
 | `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
 
-**První krok:** zeptejte se majitele, jestli černé okno píše „verze 23“ a jestli mu fungují recenze a cena MacBooku Pro.
+**První krok:** zeptejte se majitele, jaké číslo verze vidí v černém okně a jaké na webu dole v Nastavení. Obě mají být 24. Pak ať zkusí „Přečíst recenze“ pod názvem výrobku (třeba JBL Flip 7) a cenu MacBooku Pro.
+
+- Černé okno píše méně než 24: spustil starou složku.
+- Černé okno píše 24, web méně nebo nic: prohlížeč drží starou stránku, viz „Na co si dát pozor“.
 
 ## Spuštění pro vývoj
 
@@ -41,7 +45,7 @@ npm start
 npm test
 ```
 
-Testů je 78, trvají asi 7 sekund a internet nepotřebují. Automaticky se nikde nespouštějí, pusťte je před každým vydáním.
+Testů je 83, trvají asi 7 sekund a internet nepotřebují. Automaticky se nikde nespouštějí, pusťte je před každým vydáním.
 
 Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scripts/doma.js`, veřejné přes `node scripts/doma.js verejne`. Aby zkouška nesáhla na skutečná data, nastavte `HLIDAC_SLOZKA` na jinou složku, `PORT` na volný port a `OTEVRIT=0`, ať se neotvírá prohlížeč.
 
@@ -54,6 +58,7 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/ctenar.js` | Samostatné vlákno, které čte velký katalog názvů |
 | `server/stahni.js` | Veškeré stahování: fronta, rozestupy, `robots.txt`, zákaz adres vnitřní sítě |
 | `server/kontrola.js` | Plánovač hlídaných cen, každou minutu projde, co je na řadě |
+| `server/recenze.js` | Recenze zákazníků ze Zboží.cz a výběr z nich |
 | `server/obchody.js` | Hledá přímou stránku výrobku v obchodě |
 | `server/extract.js` | Čte cenu z libovolné stránky obchodu |
 | `server/oznam.js` | E-maily, push, veřejná adresa aplikace |
@@ -61,7 +66,9 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/zaklad.json` | Výchozích 90 899 výrobků, aby aplikace nezačínala prázdná |
 | `public/app.js` | Celé rozhraní, bez frameworku |
 | `public/cena.js` | Pravidla, kdy je sleva skutečná. Sdílí je server i prohlížeč |
+| `public/obrazky.js` | Velikosti fotek a jejich načítání dopředu |
 | `public/en.js` | Anglické překlady |
+| `public/sw.js` | Provoz bez připojení, upozornění a číslo verze |
 | `scripts/doma.js` | Domácí spuštění dvojklikem |
 | `scripts/tunel.js` | Stažení a hlídání programu `cloudflared` |
 
@@ -76,7 +83,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 ## Jak vydat novou verzi
 
-1. V `public/sw.js` zvyšte číslo `hc-23` na další. Je to zároveň číslo verze: podle něj nová verze pozná a vypne starší spuštěnou.
+1. V `public/sw.js` zvyšte číslo `hc-24` na další. Je to zároveň číslo verze: ukazuje se v černém okně i v Nastavení a nová verze podle něj pozná a vypne starší spuštěnou.
 2. Pusťte `npm test`.
 3. Změny uložte a nahrajte do `main`.
 4. Vytvořte ZIP z uloženého stavu:
@@ -92,6 +99,9 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 - **Nezkoušejte zátěž na živém Zboží.cz.** Při zkoušení začalo dotazy odmítat. Aplikace posílá nejvýš 4 dotazy za sekundu (na pozadí 2) a po odmítnutí čeká 1 až 15 minut. Tyto limity neobcházejte. Pro zkoušky použijte místní server a proměnnou `ZBOZI_URL`.
 - **`POVOLIT_VNITRNI=1` vypíná ochranu sítě.** Pro místní zkušební server je nutné, ale schová chyby v ochraně. Tak prošla chyba verze 20, která doma zablokovala načítání všech nových cen. Změny v `server/stahni.js` proto zkoušejte i bez něj. Příslušný test je „domácí síť jako ve Windows“ v `test/verejne.test.js`.
 - **Obrázkový server Zboží.cz umí jen některé velikosti:** 152, 200, 350, 600 a 1200 bodů. Na jiné (třeba 500 nebo 800) vrátí chybu. Velikost mění `vel()` v `public/obrazky.js`.
+- **Cloudflare může prohlížeči nařídit, ať si skripty a styly nechá hodiny** (volba Browser Cache TTL, výchozí jsou 4 hodiny), i když server posílá `no-cache`. Napodobenina takového nastavení ukázala přesně to, co hlásil majitel. Co má na své doméně skutečně nastavené, ověřeno není.
+  - `soubor()` v `server/index.js` proto připisuje k adresám skriptů a stylů značku verze (`app.js?v=24-…`). Nové skripty volejte zápisem `'./nazev.js'`, jinak ji nedostanou.
+  - API posílá značku v hlavičce `x-web`. Otevřená stránka podle ní pozná novou verzi a při nejbližším přechodu se načte znovu.
 - **Zboží.cz odpovídá i kódem 204** (prázdná odpověď), třeba na recenze výrobku, u kterého jsou jen hvězdičky. `stahni.js` pak vyhodí chybu s `prazdne: true` a volající ji musí ošetřit.
 - **`net.BlockList` míchá IPv4 a IPv6.** Rozsah `::1/64` zachytí i všechny adresy IPv4, to byla příčina téže chyby. Každý druh adres musí mít vlastní seznam.
 - **Hlavičce `CF-Connecting-IP` se věří jen u spojení z tohoto počítače** a jen ve veřejném režimu. Jinak by šlo obejít limity pokusů.
@@ -112,7 +122,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 - **Data statické ukázky** (`public/sklad.json`, `karty-*.json` a další, asi 175 MB). Bez nich `npm run ukazka` skončí hláškou. Nasazená aplikace je nepotřebuje.
 - **Jednorázové skripty,** kterými vznikl `server/zaklad.json` a data ukázky, a **místní napodobenina Zboží.cz** pro zkoušky. Byly jen v pracovním prostředí a s ním zaniknou.
 
-[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 až 23 v ní nejsou. Recenze v ní být nemohou, potřebují server.
+[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 až 24 v ní nejsou. Recenze v ní být nemohou, potřebují server.
 
 Řádek v `zaklad.json` je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, hodnocení, počet hlasů]`. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné.
 

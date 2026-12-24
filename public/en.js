@@ -92,7 +92,7 @@ export const VETY = {
   
   'Jazyk se nepodařilo načíst. Zkuste to znovu.': 'The language could not be loaded. Try again.',
   'Upozornění jsou v prohlížeči zakázaná. Povolte je v nastavení webu.': 'Alerts are blocked in your browser. Allow them in the site settings.', 'Odesláno.': 'Sent.', 'Účet je zrušený.': 'Your account is closed.',
-  'Osobní údaje': 'Privacy', 'Jaké údaje ukládáme': 'What data we store', 'Adresa na internetu': 'Internet address', 'Funguje, dokud běží počítač, na kterém je aplikace spuštěná.': 'It works as long as the computer running the app is on.',
+  'Osobní údaje': 'Privacy', 'Verze aplikace: {0}': 'App version: {0}', 'Jaké údaje ukládáme': 'What data we store', 'Adresa na internetu': 'Internet address', 'Funguje, dokud běží počítač, na kterém je aplikace spuštěná.': 'It works as long as the computer running the app is on.',
   'Vytvořit účet': 'Create account', 'Přihlásit se': 'Log in', 'Začít hlídat': 'Start watching', 'Už mám účet': 'I already have an account', 'Vytvořit nový účet': 'Create a new account',
   
   'Odkaz (nepovinný)': 'Link (optional)', 'Odkaz': 'Link', 'Název': 'Name', 'Cena přesně tak, jak je na stránce': 'Price exactly as shown on the page', 'Aktuální cena (Kč)': 'Current price (Kč)',

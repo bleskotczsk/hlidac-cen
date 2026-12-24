@@ -405,6 +405,16 @@ test('soubory webu: komprese, nezměněné znovu neposíláme', async () => {
   const k = await fetch(Z + '/api/koupit?slug=bosch-wan-28', { redirect: 'manual' });
   assert.deepEqual([k.status, k.headers.get('location')], [302, '/'], 'bez přihlášení vede Koupit na přihlášení');
 });
+test('nová verze se ukáže hned: soubory nesou značku verze, i když si je prohlížeč nebo Cloudflare schová', async () => {
+  const h = await (await fetch(Z + '/')).text(), odkazy = [...h.matchAll(/(?:href|src)="([^"]+\.(?:js|css)[^"]*)"/g)].map(x => x[1]), v = /style\.css\?v=(\d+-[0-9a-f]{8})"/.exec(h)?.[1];
+  const cislo = /'hc-(\d+)'/.exec(fs.readFileSync('public/sw.js', 'utf8'))[1];
+  assert.ok(v?.startsWith(cislo + '-')); assert.ok(h.includes(`data-verze="${cislo}"`)); assert.ok(odkazy.length > 9 && odkazy.every(o => o.endsWith('?v=' + v)), odkazy.join());
+  // Od stránky se dá dojít ke všem modulům a žádný odkaz nevede na adresu bez značky
+  const videno = new Set(), jdi = async o => { if (videno.has(o)) return; videno.add(o); const r = await fetch(`${Z}/${o}`), d = await r.text(); assert.equal(r.status, 200, o); assert.match(r.headers.get('cache-control'), /immutable/, o); assert.ok(o.startsWith('demo.js') || !/'\.\/[a-z]+\.js'/.test(d), o); for (const m of d.matchAll(/'\.\/([a-z]+\.js\?v=[^']+)'/g)) await jdi(m[1]); };
+  for (const o of odkazy) await jdi(o); assert.ok(videno.has('en.js?v=' + v));
+  for (const x of ['/', '/app.js', '/app.js?v=1-00000000', '/sw.js?v=' + v]) assert.equal((await fetch(Z + x)).headers.get('cache-control'), 'no-cache', x);
+  assert.equal((await fetch(Z + '/api/ja')).headers.get('x-web'), v);
+});
 test('únik ze složky, zrušení účtu a úklid', async () => {
   assert.equal((await fetch(Z + '/..%2f..%2fpackage.json')).status, 404);
   assert.equal((await A('DELETE', 'ja', { heslo: 'x' })).s, 403);

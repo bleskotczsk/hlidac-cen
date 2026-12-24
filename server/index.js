@@ -382,17 +382,30 @@ async function telo(req) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 // Texty posíláme zabalené a jen když se změnily; obrázky si prohlížeč den pamatuje
 const zabalene = new Map();
-async function soubor(req, res, cesta) {
+// Cloudflare umí prohlížeči nařídit, ať si skripty a styly nechá i několik hodin, bez ohledu na naše hlavičky. Nová verze by se
+// pak neukázala. Adresy souborů proto nesou značku verze: s novou verzí se změní adresa a stará kopie se nemá jak použít.
+const TEXTY = fs.readdirSync(PUBLIC).filter(f => /^[a-z]+\.(js|css)$/.test(f)), CISLO = /'hc-(\d+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8'))?.[1] ?? '0';
+let znackaWebu, otisk;
+function oznac() {
+  const o = TEXTY.map(f => { const s = fs.statSync(path.join(PUBLIC, f)); return `${s.size}.${s.mtimeMs}`; }).join();
+  if (o !== otisk) { const h = crypto.createHash('sha256'); for (const f of TEXTY) h.update(fs.readFileSync(path.join(PUBLIC, f))); znackaWebu = `${CISLO}-${h.digest('hex').slice(0, 8)}`; otisk = o; }
+  return znackaWebu;
+}
+oznac();
+async function soubor(req, res, cesta, chce) {
   const f = path.join(PUBLIC, cesta === '/' ? 'index.html' : cesta), typ = path.extname(f);
   try {
+    const stranka = f === path.join(PUBLIC, 'index.html'), v = stranka ? oznac() : typ === '.js' || typ === '.css' ? chce === znackaWebu && chce : '';
     if (!f.startsWith(PUBLIC + path.sep) || f.includes('\0')) throw 0;
-    const { mtimeMs, size } = await fs.promises.stat(f), znacka = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}"`;
-    const h = { 'content-type': MIME[typ] ?? 'application/octet-stream', 'cache-control': /^\.(webp|png|woff2)$/.test(typ) ? 'public, max-age=86400' : 'no-cache', etag: znacka, vary: 'accept-encoding' };
+    const { mtimeMs, size } = await fs.promises.stat(f), znacka = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}${v ? '-' + v : ''}"`;
+    const h = { 'content-type': MIME[typ] ?? 'application/octet-stream', 'cache-control': /^\.(webp|png|woff2)$/.test(typ) ? 'public, max-age=86400' : v && !stranka && cesta !== '/sw.js' ? 'public, max-age=31536000, immutable' : 'no-cache', etag: znacka, vary: 'accept-encoding' };
     if (req.headers['if-none-match'] === znacka) { res.writeHead(304, h).end(); return; }
     let d = await fs.promises.readFile(f);
+    if (stranka) d = Buffer.from(d.toString().replace('<html lang="cs">', `<html lang="cs" data-verze="${CISLO}">`).replace(/((?:href|src)="[a-z]+\.(?:js|css))"/g, `$1?v=${v}"`));
+    else if (v && typ === '.js') d = Buffer.from(d.toString().replace(/'(\.\/[a-z]+\.js)'/g, `'$1?v=${v}'`));
     const druh = /^\.(html|js|css|svg|webmanifest)$/.test(typ) && /\b(br|gzip)\b/.exec(req.headers['accept-encoding'] ?? '') && (/\bbr\b/.test(req.headers['accept-encoding']) ? 'br' : 'gzip');
     if (druh) {
-      const k = `${druh} ${f}`, z = zabalene.get(k);
+      const k = `${druh} ${f}${v ? ' v' : ''}`, z = zabalene.get(k);
       if (z?.znacka === znacka) d = z.d;
       else { d = await (druh === 'br' ? brotli(d) : gzip(d)); zabalene.set(k, { znacka, d }); }
       h['content-encoding'] = druh;
@@ -414,7 +427,8 @@ export const server = http.createServer(async (req, res) => {
       res.setHeader('strict-transport-security', 'max-age=15552000');
     }
     if (cesta === '/soukromi') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }).end(soukromi()); return; }
-    if (!cesta.startsWith('/api/')) { await soubor(req, res, cesta); return; }
+    if (!cesta.startsWith('/api/')) { await soubor(req, res, cesta, cela.searchParams.get('v')); return; }
+    res.setHeader('x-web', znackaWebu);
     const casti = cesta.slice(5).split('/');
     const id = /^\d+$/.test(casti[1] ?? '') ? casti[1] : null;
     if (id) casti[1] = ':id';
