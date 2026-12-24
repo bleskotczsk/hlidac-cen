@@ -15,11 +15,13 @@
 
 **V telefonu:** adresa pro stejnou Wi-Fi je vypsaná v okně aplikace. Přes ni jde aplikace používat, ale ne nainstalovat ani posílat upozornění do telefonu, na to je potřeba HTTPS. Upozornění vám místo toho může chodit e-mailem.
 
-**E-maily z Gmailu nebo Seznamu:** v souboru `nastaveni.txt` (vznikne při prvním spuštění) vyplňte `POSTA_EMAIL` a `POSTA_HESLO` a aplikaci spusťte znovu. Heslo není to běžné, ale **heslo aplikace**: vytvoříte ho v nastavení účtu Google nebo Seznam a musíte mít zapnuté dvoufázové ověření. Zapne se tím přihlášení kódem, obnova hesla i upozornění e-mailem.
+**E-maily z Gmailu nebo Seznamu:** dvakrát klikněte na **Nastaveni-Windows.bat** (na Macu **Nastaveni-Mac.command**), v souboru, který se otevře, vyplňte `POSTA_EMAIL` a `POSTA_HESLO`, uložte ho a aplikaci spusťte znovu. Heslo není to běžné, ale **heslo aplikace**: vytvoříte ho v nastavení účtu Google nebo Seznam a musíte mít zapnuté dvoufázové ověření. Zapne se tím přihlášení kódem, obnova hesla i upozornění e-mailem.
 
-**Mimo domov:** nejjednodušší je [Tailscale](https://tailscale.com), pro osobní použití zdarma. Nainstalujete ho do počítače i telefonu a v počítači spustíte `tailscale serve --bg 3000`. Vypíše adresu s HTTPS, kterou uvidí jen vaše zařízení. Zapište ji do `nastaveni.txt` jako `VEREJNA_URL=https://…` a aplikaci otevírejte už jen přes ni. Přesměrování portu na routeru nepoužívejte, aplikace by byla otevřená celému internetu bez šifrování.
+**Mimo domov:** nejjednodušší je [Tailscale](https://tailscale.com), pro osobní použití zdarma. Nainstalujete ho do počítače i telefonu a v počítači spustíte `tailscale serve --bg 3000`. Vypíše adresu s HTTPS, kterou uvidí jen vaše zařízení. Zapište ji do nastavení jako `VEREJNA_URL=https://…` a aplikaci otevírejte už jen přes ni. Přesměrování portu na routeru nepoužívejte, aplikace by byla otevřená celému internetu bez šifrování.
 
-**Data** jsou ve složce `data`. Zálohujte ji. Na novou verzi přejdete tak, že aplikaci zavřete a nový ZIP rozbalíte do stejné složky s přepsáním souborů. Účet, historie cen i `nastaveni.txt` zůstanou.
+**Data** (účet, historie cen a nastavení) jsou mimo složku aplikace: ve Windows v `%LOCALAPPDATA%\HlidacCen`, na Macu v `~/Library/Application Support/HlidacCen`. Tuto složku zálohujte.
+
+**Nová verze:** zavřete okno aplikace, nový ZIP rozbalte kamkoli a spusťte. Účet i nastavení zůstanou. Ze starších verzí, které měly data ve své složce, si je aplikace při prvním spuštění sama zkopíruje a v okně napíše odkud.
 
 ## Na internetu
 

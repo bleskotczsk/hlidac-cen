@@ -14,13 +14,15 @@ const posta = http.createServer((q, r) => {
   });
 });
 await new Promise(r => posta.listen(0, '127.0.0.1', r));
-Object.assign(process.env, { DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'hc-')), PORT: '0', PLANOVAC: '0', BREVO_KLIC: 'tajny', BREVO_URL: `http://127.0.0.1:${posta.address().port}`, MAIL_OD: 'HlídačCen <hlidac@example.com>' });
+Object.assign(process.env, { DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'hc-')), PORT: '0', PLANOVAC: '0', BREVO_KLIC: 'tajny', BREVO_URL: `http://127.0.0.1:${posta.address().port}`, MAIL_OD: 'HlídačCen <hlidac@example.com>', ZA_PROXY: '1' });
 const { server } = await import('../server/index.js'), { db } = await import('../server/db.js');
 if (!server.listening) await new Promise(r => server.once('listening', r));
+// Každý klient má vlastní adresu, ať se zkoušky nesčítají do limitu registrací z jednoho místa
+let adres = 0;
 const klient = () => {
-  const c = {};
+  const c = {}, adresa = `10.0.0.${++adres}`;
   return async (m, p, b) => {
-    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/${p}`, { method: m, headers: { cookie: Object.entries(c).map(x => x.join('=')).join('; '), 'content-type': 'application/json' }, body: m === 'GET' ? undefined : JSON.stringify(b ?? {}) });
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/api/${p}`, { method: m, headers: { cookie: Object.entries(c).map(x => x.join('=')).join('; '), 'content-type': 'application/json', 'x-forwarded-for': adresa }, body: m === 'GET' ? undefined : JSON.stringify(b ?? {}) });
     for (const s of r.headers.getSetCookie()) { const [, k, v] = /^(\w+)=([^;]*)/.exec(s); c[k] = v; }
     return { s: r.status, d: await r.json(), c };
   };
@@ -98,6 +100,18 @@ test('zapomenuté heslo neprozradí, kdo má účet, a má vlastní limit', asyn
   for (let i = 0; i < 2; i++) assert.equal((await X('POST', 'heslo/zapomenute', { email: 'e@b.cz' })).s, 200);
   assert.equal((await X('POST', 'heslo/zapomenute', { email: 'e@b.cz' })).s, 429);
   assert.equal((await X('POST', 'prihlaseni', { email: 'e@b.cz', heslo: 'uplnenoveheslo' })).s, 200, 'vyčerpaná obnova přihlášení neblokuje');
+});
+test('Gmail s tečkou i bez ní je jeden účet, jinde na tečce záleží', async () => {
+  const A = klient(), r = (await A('POST', 'registrace', { email: 'janpokus@gmail.com', heslo: 'dlouheheslo' })).d;
+  await A('POST', 'kod', { zadost: r.zadost, kod: kod() });
+  const X = klient(), o = (await X('POST', 'heslo/zapomenute', { email: 'Jan.Pokus@gmail.com' })).d;
+  assert.equal(zpravy.at(-1).to[0].email, 'janpokus@gmail.com', 'kód jde na adresu účtu'); assert.equal(o.email, 'jan.pokus@gmail.com', 'odpověď uloženou adresu neprozradí');
+  assert.equal((await X('POST', 'heslo/nove', { zadost: o.zadost, kod: kod(), heslo: 'uplnenoveheslo' })).s, 200); assert.equal((await X('GET', 'ja')).d.email, 'janpokus@gmail.com');
+  assert.ok((await klient()('POST', 'prihlaseni', { email: 'j.a.n.pokus@googlemail.com', heslo: 'uplnenoveheslo' })).d.zadost);
+  assert.equal((await klient()('POST', 'registrace', { email: 'jan.pokus@gmail.com', heslo: 'dlouheheslo' })).s, 409);
+  for (const e of ['j.anpokus@gmail.com', 'ja.npokus@gmail.com']) await X('POST', 'heslo/zapomenute', { email: e });
+  assert.equal((await X('POST', 'heslo/zapomenute', { email: 'janp.okus@gmail.com' })).s, 429, 'tečkami se limit neobejde');
+  const n = zpravy.length; await X('POST', 'heslo/zapomenute', { email: 'jan.pokus@seznam.cz' }); assert.equal(zpravy.length, n);
 });
 test('výpadek pošty: srozumitelná chyba a žádný účet', async () => {
   vypadek = true;

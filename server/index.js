@@ -67,10 +67,14 @@ const zeSusenky = (req, jmeno) => new RegExp(`(?:^|;\\s*)${jmeno}=([\\w-]+)`).ex
 const jeDuveryhodne = (req, uzivatel) => { const t = zeSusenky(req, 'hcz'); return !!t && !!q('SELECT 1 FROM zarizeni WHERE token=? AND uzivatel=? AND plati>?').get(sha(t), uzivatel, Date.now()); };
 // Na domácím počítači okno aplikace vidí jen její majitel, tak mu řekneme, co se s kódem stalo
 const doma = t => { if (process.env.DOMA === '1') console.log(t); };
+// Gmail tečky v adrese nerozlišuje: jan.novak@gmail.com i jannovak@gmail.com je jedna schránka, tedy i jeden účet a jeden limit
+const schranka = e => { const m = /^(.*)@(?:gmail|googlemail)\.com$/.exec(e); return m ? m[1].replaceAll('.', '') + '@gmail.com' : e; };
+const najdiUcet = e => q('SELECT id,email,heslo FROM uzivatele WHERE email=?').get(e) ?? (schranka(e).endsWith('@gmail.com')
+  ? q("SELECT id,email,heslo FROM uzivatele WHERE (email LIKE '%@gmail.com' OR email LIKE '%@googlemail.com') AND replace(substr(email,1,instr(email,'@')-1),'.','')||'@gmail.com'=? ORDER BY id LIMIT 1").get(schranka(e)) : undefined);
 async function dalsiKod({ ucel = 'vstup', email, heslo = null, uzivatel = null, jazyk }, zadost = crypto.randomBytes(24).toString('base64url')) {
   // Šest kódů po pěti pokusech za hodinu: uhodnout šestimístný kód tak nejde ani se znalostí hesla
   // Obnovu hesla může vyvolat kdokoli, proto má vlastní a přísnější limit a přihlášení nezablokuje
-  if (ucel === 'heslo') { omez('heslo:' + email, 3, 36e5); omez('heslo-den:' + email, 6, 864e5); } else omez('kod:' + email, 6, 36e5);
+  if (ucel === 'heslo') { omez('heslo:' + schranka(email), 3, 36e5); omez('heslo-den:' + schranka(email), 6, 864e5); } else omez('kod:' + schranka(email), 6, 36e5);
   const kod = String(crypto.randomInt(1e6)).padStart(6, '0'), ted = Date.now(), otisk = sha(zadost);
   q('INSERT OR REPLACE INTO kody(zadost,ucel,email,heslo,uzivatel,jazyk,kod,plati,poslano,pokusu) VALUES(?,?,?,?,?,?,?,?,?,0)').run(otisk, ucel, email, heslo, uzivatel, jazyk, sha(otisk + kod), ted + KOD_PLATI, ted);
   // Neznámý e-mail projde stejně, jen nic nepošleme: z odpovědi se nepozná, kdo tu má účet
@@ -99,6 +103,7 @@ const platnyMail = v => { const e = text(v, 200).toLowerCase(); if (!/^[^\s@]+@[
 const noveHeslo = v => { const h = String(v ?? ''); if (h.length < 8 || h.length > 200) throw new Chyba('Heslo musí mít aspoň 8 znaků.'); return h; };
 const jazykZ = b => b.jazyk === 'en' ? 'en' : 'cs';
 function zalozUcet(email, heslo, jazyk) {
+  if (najdiUcet(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
   const r = q('INSERT OR IGNORE INTO uzivatele(email,heslo,vytvoren,jazyk) VALUES(?,?,?,?)').run(email, heslo, Date.now(), jazyk);
   if (!r.changes) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
   return Number(r.lastInsertRowid);
@@ -110,20 +115,18 @@ const verejne = {
     omez('reg:' + ip(req), 10, 36e5);
     const email = platnyMail(b.email), h = await hash(noveHeslo(b.heslo));
     // Účet vznikne, až když člověk kódem potvrdí, že e-mail je jeho
-    if (mailZapnuty) {
-      if (q('SELECT 1 FROM uzivatele WHERE email=?').get(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
-      return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) });
-    }
+    if (najdiUcet(email)) throw new Chyba('Účet s tímto e-mailem už existuje. Přihlaste se.', 409);
+    if (mailZapnuty) return dalsiKod({ email, heslo: h, jazyk: jazykZ(b) });
     prihlas(res, req, zalozUcet(email, h, jazykZ(b)));
     return { ok: true };
   },
   'POST prihlaseni': async ({ b, req, res }) => {
     const email = text(b.email, 200).toLowerCase(), heslo = String(b.heslo ?? '').slice(0, 200);
-    omez('ip:' + ip(req), 30, 9e5); omez('mail:' + email, 10, 9e5);
-    const u = q('SELECT id,heslo FROM uzivatele WHERE email=?').get(email);
+    omez('ip:' + ip(req), 30, 9e5); omez('mail:' + schranka(email), 10, 9e5);
+    const u = najdiUcet(email);
     const ok = await hesloSedi(heslo, u?.heslo ?? await hash('x'));
     if (!u || !ok) throw new Chyba('E-mail nebo heslo nesedí.', 401);
-    if (mailZapnuty && !jeDuveryhodne(req, u.id)) return dalsiKod({ email, uzivatel: u.id, jazyk: jazykZ(b) });
+    if (mailZapnuty && !jeDuveryhodne(req, u.id)) return dalsiKod({ email: u.email, uzivatel: u.id, jazyk: jazykZ(b) });
     prihlas(res, req, u.id);
     return { ok: true };
   },
@@ -137,11 +140,12 @@ const verejne = {
     }
     return { ok: true };
   },
-  'POST heslo/zapomenute': ({ b, req }) => {
+  'POST heslo/zapomenute': async ({ b, req }) => {
     if (!mailZapnuty) throw new Chyba('Obnova hesla zatím nefunguje, správce serveru nenastavil odesílání e-mailů.', 503);
     omez('zapomenute:' + ip(req), 10, 36e5);
-    const email = platnyMail(b.email);
-    return dalsiKod({ ucel: 'heslo', email, uzivatel: q('SELECT id FROM uzivatele WHERE email=?').get(email)?.id, jazyk: jazykZ(b) });
+    const email = platnyMail(b.email), u = najdiUcet(email);
+    // Vracíme adresu, jak ji člověk napsal: z uložené by se poznalo, že účet existuje
+    return { ...await dalsiKod({ ucel: 'heslo', email: u?.email ?? email, uzivatel: u?.id, jazyk: jazykZ(b) }), email };
   },
   'POST heslo/nove': async ({ b, req, res }) => {
     // Heslo kontrolujeme první, ať krátké heslo nestojí pokus ani kód
