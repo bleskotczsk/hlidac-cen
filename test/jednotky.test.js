@@ -149,15 +149,18 @@ test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-zaklad-'));
   try {
     const kod = `const k = await import(${JSON.stringify(new URL('../server/katalog.js', import.meta.url).href)});
-      const n = await k.naplnZaklad(), h = k.hledej('pračka bosch'), v = k.vitrina();
-      const d = k.hledej('kávovar delonghi').vysledky[0].kategorie;
-      console.log(JSON.stringify({ n, d, podruhe: await k.naplnZaklad(), prvni: h.vysledky[0], oddeleni: v.oddeleni.length, vyber: v.oblibene, slevy: v.slevy.length, radit: k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' }).vysledky.length }));`;
+      const fs = await import('node:fs'), z = JSON.parse(fs.readFileSync(${JSON.stringify(new URL('../server/zaklad.json', import.meta.url).pathname)})), soubor = process.env.DATA_DIR + '/z.json';
+      fs.writeFileSync(soubor, JSON.stringify({ ...z, cas: Date.now() - 30 * 864e5 }));
+      const n = await k.naplnZaklad(soubor), h = await k.hledej('pračka bosch'), v = k.vitrina();
+      const d = (await k.hledej('kávovar delonghi')).vysledky[0].kategorie;
+      console.log(JSON.stringify({ n, d, podruhe: await k.naplnZaklad(soubor), prvni: h.vysledky[0], oddeleni: v.oddeleni.length, vyber: v.oblibene, slevy: v.slevy.length, radit: k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' }).vysledky.length, cerstve: (fs.writeFileSync(soubor, JSON.stringify({ ...z, cas: Date.now() - 36e5 }) + ' '), await k.naplnZaklad(soubor), (await k.hledej('pračka bosch')).vysledky[0]) }));`;
     const r = JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', kod], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
     assert.ok(r.n > 2000); assert.equal(r.podruhe, 0);
     assert.equal(r.prvni.kategorie, 'Pračky'); assert.match(r.d, /ávovar/);
     assert.deepEqual([r.oddeleni, r.slevy, r.radit], [18, 0, 24]);
     // obchodu: null znamená „zatím nevíme“, prohlížeč si o cenu řekne sám
     assert.ok(r.vyber.length === 36 && [r.prvni, ...r.vyber].every(x => x.od === null && x.obchodu === null));
+    assert.ok(r.cerstve.od > 1000 && r.cerstve.obchodu > 1); assert.deepEqual([r.cerstve.odhad, r.cerstve.presne], [true, false]);
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
@@ -182,4 +185,11 @@ test('oddělení známé ze seznamu se nehledá znovu a neznámé kategorie zůs
   zaradDo('Zkušební kategorie', 'tv'); assert.equal(oddeleniPro('Zkušební kategorie').id, 'tv');
   zaradDo('Cosi jiného', 'neexistuje'); assert.equal(oddeleniPro('Cosi jiného'), null);
   assert.equal(oddeleniPro('Mobilní telefony').id, 'telefony'); assert.equal(oddeleniPro(''), null); assert.equal(oddeleniPro(undefined), null);
+});
+
+test('starší verzi na portu najdeme i v českém výpisu Windows', async () => {
+  const { pidZNetstatu } = await import('../scripts/proces.js');
+  const v = ['', 'Aktivní připojení', '', '  Proto  Místní adresa          Cizí adresa            Stav            PID', '  TCP    0.0.0.0:135            0.0.0.0:0              NASLOUCHÁNÍ     1204', '  TCP    127.0.0.1:50110        127.0.0.1:3000         NAVÁZÁNO        9001',
+    '  TCP    127.0.0.1:3000         127.0.0.1:50110        NAVÁZÁNO        7777', '  TCP    [::]:3000              [::]:0                 NASLOUCHÁNÍ     4242', '  UDP    0.0.0.0:3000           *:*                                    55'].join('\r\n');
+  assert.equal(pidZNetstatu(v, 3000), 4242); assert.equal(pidZNetstatu(v, 135), 1204); assert.equal(pidZNetstatu(v, 3001), null);
 });

@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 
-let cena = 1000, nej = 5000, vypadek = 0;
+let cena = 1000, nej = 5000, vypadek = 0, odmita = 0, dotazuOdmitnuto = 0;
 const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', vendor: { displayName: 'Bosch' }, category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
   { id: 'd', price: 700000, displayName: 'Pračka', shop: { id: 1, displayName: 'Drahý', rating: 97, overallRatingCount: 5 }, availability: 'in_stock', delivery: { count: 1, minPrice: 0 } },
   { id: 'l', get price() { return nej * 100; }, displayName: 'Pračka', shop: { id: 2, displayName: 'Levný' }, availability: 'in_stock', delivery: { count: 0 } },
@@ -26,6 +26,7 @@ const obchod = http.createServer((q, r) => {
     return r.end('<form action="/hledat" method="get"><input type="hidden" name="k" value="1"><input type="search" name="string"></form>');
   }
   if (q.url === '/robots.txt') return r.end('User-agent: *\nDisallow: /tajne');
+  if (odmita && q.url.startsWith('/api/')) { dotazuOdmitnuto++; r.statusCode = odmita; return r.end(); }
   if (q.url === '/sitemap/index.xml') return r.end(`<loc>${O}/sitemap/d0000.xml.gz</loc><loc>${O}/sitemap/w0000.xml.gz</loc>`);
   if (q.url === '/sitemap/d0000.xml.gz') return r.end(zlib.gzipSync(['bosch-wan-28', 'bosch-wan-28', 'kryt-pro-bosch-wan-28', 'lego-75192'].map(x => `<loc>${O}/vyrobek/${x}/</loc>`).join('')));
   if (q.url.startsWith('/api/v3/product/neni')) { r.statusCode = 404; return r.end(); }
@@ -50,7 +51,7 @@ const obchod = http.createServer((q, r) => {
 await new Promise(r => obchod.listen(0, '127.0.0.1', r));
 const O = `http://127.0.0.1:${obchod.address().port}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
-Object.assign(process.env, { DATA_DIR: DATA, PORT: '0', PLANOVAC: '0', POVOLIT_VNITRNI: '1', ROZESTUP_MS: '0', ZBOZI_URL: O });
+Object.assign(process.env, { DATA_DIR: DATA, PORT: '0', PLANOVAC: '0', POVOLIT_VNITRNI: '1', ROZESTUP_MS: '0', PAUZA_MS: '300', ZBOZI_URL: O });
 const { server } = await import('../server/index.js');
 const { db } = await import('../server/db.js');
 if (!server.listening) await new Promise(r => server.once('listening', r));
@@ -213,7 +214,7 @@ test('varianty: vlastní stránka i varianta téže stránky', async () => {
     { normalizedName: 'bila', displayName: 'bílá', shopCount: 1, minPrice: 510000, url: '/vyrobek/tv-43/?varianta=bila' }, { normalizedName: 'bila', displayName: 'bílá', shopCount: 4, minPrice: 900000, url: '/vyrobek/tv-43/?varianta=bila' }, { normalizedName: 'x', displayName: 'x', shopCount: 0, url: '' }] };
   const r = rozeber({ product }, 'tv-43');
   assert.deepEqual(r.varianty.map(v => [v.kod, v.slug, v.od, v.obchodu, v.obrazek?.split('?')[0]]), [['43', undefined, 5000, 3, undefined], ['55', 'tv-55', 7000, 2, 'https://d25-a.sdn.cz/b.png'], ['bila', undefined, 5100, 1, undefined]]);
-  assert.doesNotThrow(() => hledej('512 gb'));
+  await assert.doesNotReject(hledej('512 gb'));
 });
 test('odkaz přímo na výrobek v obchodě', async () => {
   const { najdiVyrobek, sablonaHledani, domenaZJmena, moznaDomena, dotaz, shoda, znaky } = await import('../server/obchody.js');
@@ -286,7 +287,7 @@ test('ceny přežijí restart, starší se ukážou hned a na pozadí se ověř�
   const potom = await vyrobek('z-disku', null, 6e4); assert.deepEqual([potom.od, potom.stare], [4900, undefined]);
   // Karta s příliš starou cenou se nespokojí a počká na dnešní
   uloz.run('1|z-disku-karta?', cas(5), 5100, 2, stary);
-  const k = await cenaKarty('z-disku-karta', null); assert.equal(k.od, 4900); assert.ok(k.cas > cas(.01)); assert.deepEqual(Object.keys(k), ['od', 'obchodu', 'cas']);
+  const k = await cenaKarty('z-disku-karta', null); assert.equal(k.od, 4900); assert.ok(k.cas > cas(.01)); assert.ok(k.presne && !('nabidky' in k));
   nej = puvodni;
 });
 test('sleva spočítaná ze staré ceny po zdražení zmizí', async () => {
@@ -321,8 +322,31 @@ test('kategorie: jeden dotaz obnoví ceny celého seznamu a přidá nové zbož�
   assert.equal(z('presny').od, 5000, 'přesně přečtenou cenu seznam nepřepíše');
   assert.deepEqual([z('zlevnil').od, z('zlevnil').pokles, z('zdrazil').od, z('zdrazil').pokles], [800, 20, 1000, 0]);
   assert.deepEqual(JSON.parse(db.prepare("SELECT vzory FROM kategorie WHERE nazev='Sušičky'").get().vzory), [21, 22, 23]);
-  const h = hledej('sušička nova').vysledky.find(x => x.slug === 'susicka-bosch-nova'); assert.deepEqual([h.od, h.presne], [8000, false]);
+  const h = (await hledej('sušička nova')).vysledky.find(x => x.slug === 'susicka-bosch-nova'); assert.deepEqual([h.od, h.presne], [8000, false]);
   nej = puvodni;
+});
+test('když Zboží.cz řekne dost, karty počkají a výrobek dostane srozumitelnou hlášku', async () => {
+  const { cenaKarty } = await import('../server/katalog.js'), { stahniJson, PREDNOST } = await import('../server/stahni.js');
+  odmita = 429; dotazuOdmitnuto = 0;
+  try {
+    assert.ok((await cenaKarty('pauza-1')).pauza > 0);
+    assert.ok((await cenaKarty('pauza-2')).pauza > 0); // na druhý dotaz se už Zboží.cz neptáme
+    await assert.rejects(stahniJson(`${O}/api/v3/product/pauza-3/`, undefined, { p: PREDNOST.clovek }), e => e.kod === 503 && /chvilku klidu/.test(e.message));
+    assert.equal(dotazuOdmitnuto, 1);
+  } finally { odmita = 0; }
+  await new Promise(ok => setTimeout(ok, 320));
+  assert.equal((await cenaKarty('pauza-1')).od, nej);
+});
+test('hledání: zkratka se rozepíše a neprodávané zboží nepřekáží', async () => {
+  const { hledej } = await import('../server/katalog.js'), vloz = (slug, nazev, obchodu, kat = 'Hry') => db.prepare('INSERT OR REPLACE INTO vyrobky(slug,nazev,od,obchodu,hledani,kategorie,kat,cas) VALUES(?,?,100,?,?,?,?,1)').run(slug, nazev, obchodu, ' ' + slug.replaceAll('-', ' ') + ' ' + kat.toLowerCase(), kat.toLowerCase(), kat);
+  vloz('grand-theft-auto-vi-ps5', 'Grand Theft Auto VI PS5', 5); vloz('grand-theft-auto-v-ps5', 'Grand Theft Auto V PS5', 9); vloz('stihl-gta-26', 'Stihl GTA 26', 9, 'Pily');
+  (await import('../server/katalog.js')).zapomenRejstrik();
+  assert.deepEqual((await hledej('gta')).vysledky.map(x => x.slug).slice(0, 3), ['grand-theft-auto-v-ps5', 'grand-theft-auto-vi-ps5', 'stihl-gta-26']);
+  assert.equal((await hledej('GTA 6')).vysledky[0].slug, 'grand-theft-auto-vi-ps5');
+  for (let i = 0; i < 14; i++) vloz('lampa-model-' + i, 'Lampa ' + i, i < 13 ? 3 : 0, 'Lampy');
+  (await import('../server/katalog.js')).zapomenRejstrik();
+  assert.equal((await hledej('lampa')).vse, 13);
+  db.exec("DELETE FROM vyrobky WHERE slug LIKE 'lampa-model-%' OR slug LIKE 'grand-theft%' OR slug='stihl-gta-26'");
 });
 test('fronta: otevřený výrobek předběhne ceny karet', async () => {
   const { stahniJson, PREDNOST } = await import('../server/stahni.js'), poradi = [], c = (n, p) => stahniJson(`${O}/api/v3/product/f${n}/`, undefined, { p }).then(() => poradi.push(n));

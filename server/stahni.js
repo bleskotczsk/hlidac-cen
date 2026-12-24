@@ -115,20 +115,33 @@ const HOST_ZBOZI = new URL(process.env.ZBOZI_URL || 'https://www.zbozi.cz').host
 const naraz = host => host === HOST_ZBOZI ? 4 : 1;
 const rozestup = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI ? 250 : ROZESTUP;
 const fronty = new Map();
-/** Přednost dotazu: 2 = člověk otevřel výrobek, 1 = ceny karet na obrazovce, 0 = práce na pozadí. Objekt se dá povýšit i ve frontě. */
-export const PREDNOST = { clovek: 2, karta: 1, pozadi: 0 };
+/** Přednost dotazu: 2 = člověk otevřel výrobek, 1 = ceny karet na obrazovce, 0,5 = jejich přesné ověření, 0 = práce na pozadí. Objekt se dá povýšit i ve frontě. */
+export const PREDNOST = { clovek: 2, karta: 1, overeni: .5, pozadi: 0 };
+const clovek = poradi => (poradi?.p ?? 2) >= 2;
+// Na co člověk přímo nečeká, jde nejvýš dvakrát za sekundu
+const rozestupKaret = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI ? 500 : 0;
+// Když Zboží.cz řekne, že je dotazů moc, dáme mu pokoj: ceny karet a práce na pozadí počkají minutu, příště dvě, nejvýš čtvrt hodiny.
+// Výrobek, který člověk sám otevřel, zkusíme znovu po deseti vteřinách.
+const klid = { od: 0, do: 0, krat: 0, vsem: 0 };
+const zadostOPauzu = () => { const d = Number(process.env.PAUZA_MS) || 60e3 * 2 ** Math.min(klid.krat, 4); klid.od = Date.now(); klid.do = klid.od + Math.min(d, 9e5); klid.krat++; };
+function pockej(poradi) {
+  const ted = Date.now(), konec = Math.max(klid.vsem, clovek(poradi) ? Math.min(klid.do, klid.od + 1e4) : klid.do);
+  if (konec > ted) throw Object.assign(new Chyba('Zboží.cz si řeklo o chvilku klidu. Zkuste to za minutu.', 503), { pauza: Math.ceil((konec - ted) / 1e3) });
+}
 function poRade(host, prace, poradi) {
   if (fronty.size > 1000) for (const [h, f] of fronty) if (!f.bezi && !f.cekaji.length && f.dalsi < Date.now()) fronty.delete(h);
   let f = fronty.get(host);
-  if (!f) fronty.set(host, f = { bezi: 0, dalsi: 0, cekaji: [], casovac: null });
+  if (!f) fronty.set(host, f = { bezi: 0, dalsi: 0, dalsiKarta: 0, cekaji: [], casovac: null });
   return new Promise((ok, ko) => { f.cekaji.push({ prace, ok, ko, poradi }); pust(host, f); });
 }
 function pust(host, f) {
-  if (f.casovac || !f.cekaji.length || f.bezi >= naraz(host)) return;
-  const cekej = f.dalsi - Date.now();
+  if (!f.cekaji.length || f.bezi >= naraz(host)) return;
+  const naRade = f.cekaji.reduce((n, x, i, l) => (x.poradi?.p ?? 2) > (l[n].poradi?.p ?? 2) ? i : n, 0), { prace, ok, ko, poradi } = f.cekaji[naRade];
+  const cekej = Math.max(f.dalsi, clovek(poradi) ? 0 : f.dalsiKarta) - Date.now();
+  clearTimeout(f.casovac); f.casovac = null;
   if (cekej > 0) { f.casovac = setTimeout(() => { f.casovac = null; pust(host, f); }, cekej); return; }
-  const naRade = f.cekaji.reduce((n, x, i, l) => (x.poradi?.p ?? 2) > (l[n].poradi?.p ?? 2) ? i : n, 0), [{ prace, ok, ko }] = f.cekaji.splice(naRade, 1);
-  f.bezi++; f.dalsi = Date.now() + rozestup(host);
+  f.cekaji.splice(naRade, 1);
+  f.bezi++; f.dalsi = Date.now() + rozestup(host); f.dalsiKarta = Date.now() + rozestupKaret(host);
   prace().then(ok, ko).finally(() => { f.bezi--; if (naraz(host) === 1) f.dalsi = Date.now() + rozestup(host); pust(host, f); });
   pust(host, f);
 }
@@ -157,13 +170,20 @@ async function* pres(zdroj, z) {
 async function odpoved(url, telo, surove, poradi) {
   let u = overUrl(url);
   for (let i = 0; i < 6; i++) {
+    const zbozi = u.host === HOST_ZBOZI && u.pathname.startsWith('/api/'); if (zbozi) pockej(poradi);
     const r = await poRade(u.host, async () => {
+      if (zbozi) pockej(poradi); // mezitím co dotaz čekal ve frontě, mohlo Zboží.cz říct dost
       if (!await smim(u)) throw new Chyba('Obchod si automatické čtení této stránky nepřeje (robots.txt). Cenu můžete zapisovat ručně.');
       try { return await jednou(u, telo, surove); } catch (e) {
         if (e instanceof Chyba) throw e;
         throw new Chyba(e.name === 'TimeoutError' ? 'Stránka neodpověděla včas.' : 'K webu se nepodařilo připojit.', 502);
       }
     }, poradi);
+    if (zbozi && [403, 429, 503].includes(r.status)) {
+      if (klid.do <= Date.now()) zadostOPauzu();
+      const po = Number(r.headers['retry-after']); if (po > 0) klid.vsem = Date.now() + Math.min(po, 3600) * 1e3;
+      pockej(poradi);
+    } else if (zbozi && r.status === 200) klid.krat = 0;
     if (r.status >= 300 && r.status < 400 && r.headers.location) { u = overUrl(new URL(r.headers.location, u).href); continue; }
     // API Zboží.cz hlásí přejmenovaný výrobek kódem 301 bez hlavičky, novou adresu píše do těla
     if (r.status === 301 || r.status === 308) { let presun; try { presun = JSON.parse(r.telo.toString()).url; } catch { /* bez adresy */ } if (typeof presun === 'string') throw Object.assign(new Chyba('Stránka se přestěhovala.'), { presun }); }

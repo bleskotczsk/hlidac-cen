@@ -55,7 +55,7 @@ const kartaHlidky = (w, a) => {
 /** Regál s výřezy výrobků; ceny se doplní, jakmile je známe. */
 const regal = (l, odkazy = true) => `<div class="regal" ${odkazy ? 'role="group" aria-label="' + t('Vystavené zboží, posouvejte do stran') + '" tabindex="0"' : 'aria-hidden="true"'}>${l.map((r, i) => { const el = odkazy ? 'a' : 'span'; return `<${el} class="kus" style="--i:${i}"${odkazy ? ` href="#v-${klicKarty(r)}" data-k="${klicKarty(r)}"` : ''}><span class="stoji"><img src="regal/${r.slug}.webp" alt="" style="--v:${r.velikost}"></span><span class="etiketa"><b>${esc(r.nazev)}</b>${odkazy ? cenaRegalu(r) : r.od ? cenaRegalu(r) : '<small></small>'}</span></${el}>`; }).join('')}</div>`;
 const tipy = () => ['iPhone 17', 'PlayStation 5', t('Fritéza'), 'Lego', 'Dyson', 'Nike'];
-let vyloha = null, predemVitrina = null;
+let vyloha = null, vylohaCas = 0, predemVitrina = null;
 /** Řada karet do stran. Šipka vlevo se objeví, až je kam se vracet, šipka vpravo zmizí na konci. */
 const rada = () => `<div class="rada"><div class="mriz posuv"></div><button type="button" class="sipka vlevo" data-posun="-1" aria-label="${t`Předchozí zboží`}" hidden>${ikona('dal')}</button><button type="button" class="sipka" data-posun="1" aria-label="${t`Další zboží`}" hidden>${ikona('dal')}</button></div>`;
 function napojRadu(r) {
@@ -143,7 +143,7 @@ function prehled() {
   const [hv, ha] = slevy[0] ?? [];
   const nadpis = !vse.length ? t('Zatím nic nehlídáte') : slevy.length ? sklon(slevy.length, 'cena skutečně klesla', 'ceny skutečně klesly', 'cen skutečně kleslo') : t('Zatím nic skutečně nezlevnilo');
   app.innerHTML = `<div class="zluty uvodni">${hlavicka('prehled', false)}
-    <div class="pas uvod"><h1>${t`Kde to dnes mají nejlevněji?`}</h1><div><p>${t`Porovnáme obchody a ohlídáme, až cena opravdu klesne.`}</p>
+    <div class="pas uvod"><h1>${t`Kde to dnes mají nejlevněji?`}</h1><div><p>${t`Porovnáme obchody a ohlídáme, až cena opravdu klesne.`} <b id="kolik">${kolikZbozi()}</b></p>
       <form id="rychle" role="search">${poleHledani()}</form><p class="tipy">${tipy().map(x => `<button type="button" data-tip="${x}">${x}</button>`).join('')}</p></div></div>
     <div class="stridani" role="group" aria-label="${t`Střídání zboží na regálu`}"></div><div id="vystaveno">${regal(vSade(sada))}</div></div>
   <main class="navrch"><section class="pas"><div class="nadpis"><div><h2>${nadpis}</h2><p>${!vse.length ? t('Otevřete výrobek a klepněte na Hlídat cenu. Ozveme se, až bude nižší než nejnižší cena za posledních 30 dní.') : t`Hlídáme ${sklon(vse.length, 'položku', 'položky', 'položek')}.` + (falesne ? ' ' + (falesne === 1 ? t('U jedné sleva neodpovídá skutečnosti.') : t`U ${falesne} sleva neodpovídá skutečnosti.`) : '')}</p></div>
@@ -154,6 +154,7 @@ function prehled() {
     <section class="pas" id="odd" hidden><h2>${t`Vyberte si oddělení`}</h2><div class="oddeleni"></div></section>
     <section class="pas" id="obl" hidden><div class="nadpis"><div><h2>${t`Tady se porovnávání vyplatí`}</h2><p>${t`Zboží, které prodává nejvíc obchodů.`}</p></div>${tlBeh()}</div><div class="mriz"></div></section>
     <section class="pas" id="nedavne" hidden><h2>${t`Naposledy jste si prohlíželi`}</h2>${rada()}</section>
+    <div class="rady" id="rady"></div>
     <section class="cerny"><div class="pas"><h2>${t`Slevu poznáme podle historie, ne podle přeškrtnuté ceny`}</h2><ol class="kroky"><li><b>${t`Najdete zboží`}</b>${t`Ukážeme, který obchod ho má nejlevněji. Vložit můžete i odkaz z obchodu.`}</li><li><b>${t`Cenu kontrolujeme sami`}</b>${t`Několikrát denně a každou změnu uložíme do historie.`}</li><li><b>${t`Ozveme se jen při skutečném poklesu`}</b>${t`Zdražit a pak „zlevnit“ na původní cenu nestačí.`}</li></ol></div></section></main>${paticka()}`;
   const kresliHlidane = () => {
     if (!$('#hlidane')) return;
@@ -177,10 +178,25 @@ function prehled() {
     $('#odd .oddeleni').innerHTML = vyloha.oddeleni.map(o => { const d = ODDELENI.find(x => x.id === o.id); return `<a href="#k-${o.id}" style="--t:${d.ton}"><b>${t(d.nazev)}</b><small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small><img src="oddeleni/${o.id}.webp" alt="" loading="lazy"></a>`; }).join('');
     if (vyloha.oblibene.length) stridejMriz($('#obl .mriz'), vyloha.oblibene, $('#obl .beh'));
     $('#slev').hidden = !(vyloha.slevy?.length > 2); $('#slev .mriz').innerHTML = (vyloha.slevy ?? []).map(kartaVyrobku).join(''); samo($('#slev .posuv'), napojRadu($('#slev .rada')), $('#slev .beh'));
+    $('#kolik').textContent = kolikZbozi(); kresliRady($('#rady'));
     dohledejObrazky(app); dohledejCeny();
   };
   const ned = nedavne(); $('#nedavne').hidden = !ned.length; $('#nedavne .mriz').innerHTML = ned.map(kartaVyrobku).join(''); napojRadu($('#nedavne .rada')); dohledejObrazky(app); dohledejCeny();
-  if (vyloha) kresliVylohu(); else (predemVitrina ?? api('GET', 'vitrina')).catch(() => api('GET', 'vitrina')).finally(() => { predemVitrina = null; }).then(v => { vyloha = v; kresliVylohu(); }).catch(() => {});
+  if (vyloha) kresliVylohu();
+  if (!vyloha || vylohaCas < Date.now() - 10 * 60e3) (predemVitrina ?? api('GET', 'vitrina')).catch(() => api('GET', 'vitrina')).finally(() => { predemVitrina = null; }).then(v => { vyloha = v; vylohaCas = Date.now(); kresliVylohu(); }).catch(() => {});
+}
+const kolikZbozi = () => { const n = vyloha?.oddeleni.reduce((s, o) => s + o.pocet, 0); return n ? t`Na výběr je ${n.toLocaleString(misto())} výrobků.` : ''; };
+/** Pod oddělením je z každého řada zboží. Načte se, až když se k ní člověk blíží. */
+const radyOdd = new Map();
+function kresliRady(box) {
+  if (box.childElementCount) return;
+  box.innerHTML = vyloha.oddeleni.filter(o => o.pocet > 5).map(o => `<section class="pas" data-odd="${o.id}"><div class="nadpis"><h2>${t(ODDELENI.find(x => x.id === o.id).nazev)}</h2><a class="vsechno" href="#k-${o.id}">${t`Zobrazit všech ${o.pocet.toLocaleString(misto())} výrobků`}${ikona('dal')}</a></div>${rada()}</section>`).join('');
+  const napln = (s, l) => { $('.posuv', s).innerHTML = l.map(kartaVyrobku).join(''); napojRadu($('.rada', s)); dohledejObrazky(s); dohledejCeny(); };
+  const pozor = new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) {
+    const s = x.target, id = s.dataset.odd; pozor.unobserve(s);
+    api('POST', 'oddeleni', { id }).then(r => { radyOdd.set(id, { l: r.vysledky.slice(0, 16), cas: Date.now() }); if (s.isConnected) napln(s, radyOdd.get(id).l); }, () => s.remove());
+  } }, { rootMargin: '700px 0px' });
+  for (const s of box.children) { const z = radyOdd.get(s.dataset.odd); if (z?.cas > Date.now() - 10 * 60e3) napln(s, z.l); else { $('.posuv', s).innerHTML = KOSTRY; pozor.observe(s); } }
 }
 
 // ---------- hledání zboží a srovnání obchodů
@@ -276,12 +292,14 @@ const kartaVyrobku = v => { karty.set(klicKarty(v), v); return `<a class="karta"
 const hvezdy = v => v.hod ? `<small class="hv">${ikona('hvezda')}${pct(v.hod)}</small>` : '';
 /** O kolik se cena změnila, když jsme ji teď znovu ověřili. */
 const zmenaCeny = v => v.zmena ? `<small class="zm ${v.zmena < 0 ? 'dolu' : 'nahoru'}" title="${t`Proti ceně, kterou jsme tu ukazovali předtím`}"><span class="skryte">${v.zmena < 0 ? t('Zlevnilo o') : t('Zdražilo o')}</span>${kc(Math.abs(v.zmena))}</small>` : '';
-const cenaKarty = v => v.od ? `<span class="radek"><span class="cena">${cena(v.od)}</span>${zmenaCeny(v)}${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}${hvezdy(v)}</span>` : `<small class="ceka">${v.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Klepnutím zjistíte ceny')}</small>`;
+const cenaKarty = v => v.od ? `<span class="radek"><span class="cena">${v.odhad ? `<small>${t`asi`} </small>` : ''}${cena(v.od)}</span>${zmenaCeny(v)}${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}${hvezdy(v)}</span>` : `<small class="ceka">${v.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Klepnutím zjistíte ceny')}</small>`;
+const nabizenych = l => l.some(v => v.obchodu > 0) ? l.filter(v => v.obchodu !== 0) : l;
 const cenaRegalu = r => r.od ? `<span class="cena">${r.presne ? '' : `<small>${t`od`} </small>`}${cena(r.od)}</span>` : `<small>${r.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Porovnat ceny')}</small>`;
-// Ceny zboží, které je zrovna vidět, zjistíme samy a po dvou hodinách je znovu ověříme. Nejvýš čtyři najednou; otevřený výrobek má na serveru přednost.
-const CERSTVA = 2 * 36e5, viditelne = new Set(); let ptaSe = 0;
+// Ceny zboží, které je zrovna vidět, zjistíme samy a po dvou hodinách je znovu ověříme. Nejvýš tři najednou, ať má prohlížeč volnou cestu pro kliknutí.
+const CERSTVA = 2 * 36e5, viditelne = new Set(); let ptaSe = 0, klidDo = 0;
 const zaElementem = el => el.classList.contains('kus') ? zbozi().find(r => klicKarty(r) === el.dataset.k) : karty.get(el.dataset.k);
-const kOvereni = v => v && !v.pta && (v.presne === false || !(v.cas > Date.now() - CERSTVA)) && !(v.nejde > Date.now() - 5 * 60e3);
+// Nejdřív karty bez dnešní ceny, pak přesné ověření těch, které máme jen ze seznamu kategorie
+const jeStara = v => v.odhad || !(v.cas > Date.now() - CERSTVA), kOvereni = (v, presne) => v && !v.pta && !(v.nejde > Date.now() - 5 * 60e3) && (presne ? v.presne === false && !jeStara(v) : jeStara(v));
 const videt = UKAZKA || !window.IntersectionObserver ? null : new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) viditelne.add(x.target); else viditelne.delete(x.target); dalsiCena(); }, { rootMargin: '100px 0px 500px' });
 function prepisCenu(v) {
   for (const el of app.querySelectorAll(`[data-k="${klicKarty(v)}"]`)) {
@@ -292,26 +310,45 @@ function prepisCenu(v) {
   }
 }
 function dalsiCena() {
-  if (!ja || document.hidden) return;
-  for (const el of viditelne) {
-    if (ptaSe >= 4) return;
-    if (!el.isConnected) { viditelne.delete(el); videt.unobserve(el); continue; }
-    const v = zaElementem(el); if (!kOvereni(v)) continue;
+  if (!ja || document.hidden || Date.now() < klidDo) return;
+  for (const presne of [false, true]) for (const el of viditelne) {
+    if (ptaSe >= (presne ? 2 : 3)) return;
+    if (!el.isConnected || el.hidden) { viditelne.delete(el); videt.unobserve(el); continue; }
+    const v = zaElementem(el); if (!kOvereni(v, presne)) continue;
     ptaSe++; v.pta = true; const ceka = $('.ceka, .etiketa > small', el);
     if (ceka && !v.od) { ceka.textContent = t('Zjišťujeme cenu…'); ceka.classList.add('zjistuje'); }
-    api('POST', 'vyrobek', { slug: v.slug, varianta: v.varianta ?? undefined, karta: true }).then(r => {
-      const pred = v.presne === false ? null : v.od, jina = r.od !== v.od || r.obchodu !== v.obchodu;
-      Object.assign(v, { od: r.od, obchodu: r.obchodu, cas: r.cas }); if (v.presne === false) v.presne = true;
+    api('POST', 'vyrobek', { slug: v.slug, varianta: v.varianta ?? undefined, karta: true, presne }).then(r => {
+      if (r.pauza) { klidDo = Date.now() + r.pauza * 1e3; if (ceka) prepisCenu(v); return; }
+      const pred = v.presne === false ? null : v.od, jina = v.odhad || r.od !== v.od || r.obchodu !== v.obchodu;
+      Object.assign(v, { od: r.od, obchodu: r.obchodu, cas: r.cas ?? Date.now(), odhad: false });
+      if (r.presne === false) v.presne = false; else if (v.presne === false) v.presne = true;
       if (pred && r.od && pred !== r.od) { v.zmena = r.od - pred; v.pokles = v.minrok = null; }
-      if (jina || ceka) prepisCenu(v);
+      if (r.obrazek && !v.obrazek) { Object.assign(v, { nazev: r.nazev, obrazek: r.obrazek, kategorie: v.kategorie ?? r.kategorie }); prekresliKartu(v); } else if (jina || ceka) prepisCenu(v);
+      if (!r.obchodu) schovejNeprodavane();
     }, () => { v.nejde = Date.now(); if (ceka) prepisCenu(v); }).finally(() => { v.pta = false; ptaSe--; dalsiCena(); });
   }
+}
+/** Výrobek z velkého katalogu dostal fotku a pořádný název. */
+function prekresliKartu(v) {
+  for (const el of app.querySelectorAll(`.karta[data-k="${klicKarty(v)}"]`)) {
+    if (zaElementem(el) !== v) continue;
+    const ma = document.activeElement === el; el.insertAdjacentHTML('beforebegin', kartaVyrobku(v)); const n = el.previousElementSibling; el.remove();
+    dohledejObrazky(n); videt?.observe(n); if (ma) n.focus({ preventScroll: true });
+  }
+}
+/** Ve výsledcích hledání nemá co dělat zboží, které teď nikdo neprodává. */
+function schovejNeprodavane() {
+  const l = [...app.querySelectorAll('#nalezene .karta[data-k]')], je = l.some(el => karty.get(el.dataset.k)?.obchodu > 0);
+  if (!je) return;
+  for (const el of l) if (karty.get(el.dataset.k)?.obchodu === 0) el.hidden = true;
+  $('#nalezene').dispatchEvent(new Event('schovano'));
 }
 const dohledejCeny = () => { if (videt) for (const el of app.querySelectorAll('.karta[data-k], a.kus[data-k]')) videt.observe(el); };
 if (videt) setInterval(dalsiCena, 60e3);
 const NEDAVNE = 'hc-nedavne' + (UKAZKA ? '-2' : '');
 const nedavne = () => { try { return JSON.parse(localStorage.getItem(NEDAVNE)) ?? []; } catch { return []; } };
 const zapamatuj = v => { try { localStorage.setItem(NEDAVNE, JSON.stringify([v, ...nedavne().filter(x => x.slug !== v.slug)].slice(0, 10))); } catch { /* bez úložiště */ } };
+const STRANKA = 24; // tolik výsledků posílá server najednou
 const KOSTRY = '<span class="karta" aria-hidden="true"><span class="fotka kostra"></span><i class="kostra r1"></i><i class="kostra r2"></i></span>'.repeat(10);
 // ---------- výsledky s filtry: společné pro hledání i oddělení
 const RAZENI = { vhodnost: 'Doporučené', obchody: 'Nejvíc obchodů', nejlevnejsi: 'Od nejlevnějšího', nejdrazsi: 'Od nejdražšího', slevy: 'Největší zlevnění', hodnoceni: 'Nejlépe hodnocené' };
@@ -412,20 +449,28 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
     }
     kats.querySelectorAll('[data-kat]').forEach(b => b.setAttribute('aria-pressed', zv.includes(b.dataset.kat)));
   };
+  // Schované zboží, které teď nikdo neprodává, do počtu nepatří
+  const pocet = () => {
+    const skryto = m.vysledky.length - nabizenych(m.vysledky).length, celkem = m.celkem - skryto, vse = m.vse - skryto;
+    $('#pocet').innerHTML = celkem < vse ? t`<b>${celkem.toLocaleString(misto())}</b> z ${sklon(vse, 'výrobku', 'výrobků', 'výrobků')}` : `<b>${sklon(celkem, 'výrobek', 'výrobky', 'výrobků')}</b>`;
+  };
+  $('#nalezene').addEventListener('schovano', pocet);
   const kresliVysledky = pridano => {
     const mr = $('#nalezene'), n = m.vysledky.length;
     if (pridano) mr.insertAdjacentHTML('beforeend', m.vysledky.slice(-pridano).map(kartaVyrobku).join(''));
-    else mr.innerHTML = m.vysledky.map(kartaVyrobku).join('') || `<div class="prazdno f-prazdno"><b>${kolik(m.filtr) ? t`Na zvolené filtry nic nesedí` : t`Tady zatím nic není`}</b>${kolik(m.filtr) ? `<button type="button" data-vse>${t`Zrušit filtry`}</button>` : ''}</div>`;
+    else mr.innerHTML = nabizenych(m.vysledky).map(kartaVyrobku).join('') || `<div class="prazdno f-prazdno"><b>${kolik(m.filtr) ? t`Na zvolené filtry nic nesedí` : t`Tady zatím nic není`}</b>${kolik(m.filtr) ? `<button type="button" data-vse>${t`Zrušit filtry`}</button>` : ''}</div>`;
     mr.removeAttribute('aria-busy');
-    $('#pocet').innerHTML = m.celkem < m.vse ? t`<b>${m.celkem.toLocaleString(misto())}</b> z ${sklon(m.vse, 'výrobku', 'výrobků', 'výrobků')}` : `<b>${sklon(m.celkem, 'výrobek', 'výrobky', 'výrobků')}</b>`;
+    pocet();
     $('#dalsi').hidden = n >= m.celkem || !n;
     po?.(m); dohledejObrazky(app); dohledejCeny();
   };
   const kresli = () => { kresliKategorie(); kresliFiltry(); stitky(); kresliVysledky(); };
   const uloz = () => { vypisy.delete(klic()); vypisy.set(klic(), m); if (vypisy.size > 12) vypisy.delete(vypisy.keys().next().value); };
+  // Samo se načítá jen zboží, které někdo prodává; názvy z velkého katalogu až na kliknutí
+  const zname = r => r.vysledky.every(v => v.obchodu != null);
   const obnov = async () => {
     const d = ++dotazu, r = await nacti(m.filtr, m.razeni, 0); if (d !== dotazu || !platne()) return;
-    Object.assign(m, r, { ukazky: r.ukazky ?? m.ukazky }); uloz(); kresli();
+    Object.assign(m, r, { ukazky: r.ukazky ?? m.ukazky, samo: zname(r) }); uloz(); kresli();
   };
   /** Změna filtru: hned ji zapíšeme do adresy a výsledky vyměníme, až dorazí. */
   const zmena = zmeny => {
@@ -464,12 +509,21 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
     zmena(zrus === 'cena' ? { od: null, do: null } : zrus === 'kategorie' || zrus === 'znacky' ? { [zrus]: m.filtr[zrus].filter(x => x !== h) } : { [zrus]: PRAZDNY[zrus] }).then(() => ($('#zvolene button') ?? $('#razeni')).focus({ preventScroll: true }));
   });
   $('#razeni').onchange = e => { m.razeni = e.target.value; zmena({}); };
-  $('#dalsi').onclick = e => zkus(async () => {
+  const pridej = async sam => {
     const d = dotazu, r = await nacti(m.filtr, m.razeni, m.vysledky.length); if (d !== dotazu || !platne()) return;
     const mam = new Set(m.vysledky.map(klicKarty)), n = r.vysledky.filter(v => !mam.has(klicKarty(v)));
-    m.vysledky.push(...n); if (!r.vysledky.length) m.celkem = m.vysledky.length;
-    const kde = m.vysledky.length - n.length; kresliVysledky(n.length); $(`#nalezene .karta:nth-child(${kde + 1})`)?.focus({ preventScroll: true });
-  }, e.currentTarget);
+    m.vysledky.push(...n); m.samo = zname(r); if (!r.vysledky.length) m.celkem = m.vysledky.length;
+    const kde = m.vysledky.length - n.length; kresliVysledky(n.length); if (!sam) $(`#nalezene .karta:nth-child(${kde + 1})`)?.focus({ preventScroll: true });
+  };
+  let samo_ = 0, nacita = false;
+  const dalsi = async sam => {
+    if (nacita) return; nacita = true;
+    try { await (sam ? pridej(true).catch(() => { samo_ = 99; }) : zkus(() => pridej(false), $('#dalsi'))); } finally { nacita = false; }
+    if (platne()) { hlidac.unobserve($('#dalsi')); hlidac.observe($('#dalsi')); }
+  };
+  const hlidac = new IntersectionObserver(l => { if (!platne()) { hlidac.disconnect(); return; } if (l.at(-1).isIntersecting && samo_ < 6 && m.vysledky?.length && m.samo) { samo_++; dalsi(true); } }, { rootMargin: '0px 0px 900px' });
+  hlidac.observe($('#dalsi'));
+  $('#dalsi').onclick = () => { samo_ = 0; dalsi(false); };
   const prvni = async () => {
     try { await obnov(); } catch (e) {
       if (e.kod === 401) { ja = null; ukaz(); return; }
@@ -478,6 +532,8 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
       $('#znovu').onclick = () => { $('#pocet').textContent = ''; $('#nalezene').innerHTML = KOSTRY; prvni(); }; return;
     }
     if (platne() && m.vysledky) await doplnky?.(m, platne, () => kresliVysledky());
+    // Velký katalog na pomalém disku nestihl odpovědět celý; zbytek doplníme, dokud člověk ještě nezačal procházet
+    if (m.neuplne) { await new Promise(ok => setTimeout(ok, 1500)); if (platne() && m.vysledky.length <= STRANKA && scrollY < 300) await obnov().catch(() => {}); }
   };
   if (m.vysledky) { kresli(); doplnky?.(m, platne, () => kresliVysledky()); } else await prvni();
 }
@@ -505,16 +561,17 @@ async function hledani() {
       $('#pod-vypisem').innerHTML = (p.length ? `<h2 id="pod-n">${t`Podobné zboží`}</h2><div class="mriz" id="podobne">${p.map(kartaVyrobku).join('')}</div>` : '') + (u ? `<p class="pozn">${t`Ukázka zná ${u.pocet.toLocaleString(misto())} výrobků s cenami ze Zboží.cz k ${new Date(u.cas).toLocaleDateString(misto())}. Všechny výrobky a živé ceny hledá až nasazená aplikace.`}</p>` : '');
     },
     doplnky: async (m, platne, kresli) => {
-      // Prvním výsledkům postupně doplníme fotku a cenu; podobné zboží bereme od prvního, který se prodává
-      const sPameti = /\d\s*[gt]b\b/i.test(cesky); // s pamětí v dotazu musí cena patřit k ní
-      if (!UKAZKA) await Promise.all(m.vysledky.slice(0, 6).map(async v => {
-        if (!platne() || v.obchodu != null && !(sPameti && !v.pameti)) return;
-        let r; try { r = await api('POST', 'vyrobek', { slug: v.slug }); } catch { return; }
+      // S pamětí v dotazu musí cena patřit k ní. Po dvou, ať má prohlížeč volnou cestu pro kliknutí.
+      const sPameti = /\d\s*[gt]b\b/i.test(cesky), l = sPameti && !UKAZKA ? m.vysledky.slice(0, 6) : [];
+      await Promise.all([0, 1].map(async () => { for (let v; platne() && (v = l.shift());) {
+        if (v.pameti) continue;
+        let r; try { r = await api('POST', 'vyrobek', { slug: v.slug }); } catch { continue; }
         // Varianta s vlastní stránkou (jiná úhlopříčka) je ve výsledcích sama za sebe
         const nase = r.varianty.length > 1 ? podleDotazu(cesky, r.varianty) : null, chtel = nase?.slug ? null : nase, jina = chtel && chtel.kod !== r.varianta;
         Object.assign(v, { kategorie: r.kategorie ?? v.kategorie, nazev: chtel ? nazevVarianty(r.nazev, chtel.nazev) : r.nazev, obrazek: chtel ? chtel.obrazek ?? v.obrazek ?? r.obrazek : r.obrazek, obchodu: jina ? chtel.obchodu : r.obchodu, od: jina ? chtel.od : r.od, varianta: chtel?.kod ?? null, pameti: pameti(r.varianty) });
         if (platne() && m.vysledky.includes(v)) { const zam = document.activeElement?.dataset?.slug; kresli(); if (zam) $(`[data-slug="${zam}"]`)?.focus(); }
-      }));
+      } }));
+      // Podobné zboží bereme od prvního, který se prodává
       const vzor = m.vysledky.find(v => v.obchodu) ?? m.vysledky[0];
       if (platne() && !m.podobne && vzor && m.vysledky.length < 12) { m.podobne = []; const r = await api('POST', 'navic', { slug: vzor.slug, ...napoveda(vzor) }).catch(() => null); if (r) { m.podobne = r.podobne; if (platne()) kresli(); } }
     } });
@@ -560,7 +617,7 @@ async function vyrobek(slug, varianta, skupina, zpet) {
   const znam = karty.get(slug + (varianta ? '/' + varianta : '')) ?? karty.get(slug), dotaz = { slug, varianta, ...napoveda(znam) };
   // Při přepnutí varianty necháme stránku stát a vyměníme ji až s novými cenami. Jinak hned ukážeme to, co víme z karty.
   if (skupina === undefined) {
-    app.innerHTML = `${lista('')}<main class="pas"><p class="drobky" role="status">${t`Porovnáváme obchody…`}</p><div class="vyrobek">${znam?.obrazek ? galerie(znam) : '<div class="galerie"><span class="fotka kostra"></span></div>'}<div class="info">${znam ? `<h1>${nazevH1(znam.nazev)}</h1>` : '<p class="kostra nad"></p>'}${znam?.od ? `<div class="nej"><p>${t`Nejlevněji`}</p><span class="cena velka">${cena(znam.od)}</span></div>` : '<p class="kostra kus1"></p>'}<p class="kostra kus1"></p></div></div></main>`;
+    app.innerHTML = `${lista('')}<main class="pas"><p class="drobky" role="status">${t`Porovnáváme obchody…`}</p><div class="vyrobek">${znam?.obrazek ? galerie(znam) : '<div class="galerie"><span class="fotka kostra"></span></div>'}<div class="info">${znam ? `<h1>${nazevH1(znam.nazev)}</h1>` : '<p class="kostra nad"></p>'}${znam?.od && !znam.odhad ? `<div class="nej"><p>${t`Nejlevněji`}</p><span class="cena velka">${cena(znam.od)}</span></div>` : '<p class="kostra kus1"></p>'}<p class="kostra kus1"></p></div></div></main>`;
     napojHledani(); dohledejObrazky(app);
   } else $('.varianty')?.setAttribute('aria-busy', 'true');
   const cekaDopln = api('POST', 'navic', { ...dotaz, otevreno: true }).catch(() => ({ historie: null, podobne: [] }));

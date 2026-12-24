@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
-import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
+import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, vOddeleni, navic, kategoriePro } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
 import { klicPush, mailZapnuty, posliKod, push, VEREJNA_URL } from './oznam.js';
@@ -182,10 +182,11 @@ const api = {
     omez('hledani:' + u.id, 900, 36e5);
     return hledej(text(b.dotaz, 200), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? '') });
   },
-  'POST naseptavac': ({ u, b }) => {
+  'POST naseptavac': async ({ u, b }) => {
     omez('naseptavac:' + u.id, 1500, 36e5);
     const d = text(b.dotaz, 80);
-    return d.length < 2 ? { vysledky: [], kategorie: [], celkem: 0 } : (({ vysledky, celkem }) => ({ vysledky, celkem, kategorie: kategoriePro(d) }))(hledej(d, { pocet: 6, filtr: b.filtr }));
+    if (d.length < 2) return { vysledky: [], kategorie: [], celkem: 0 };
+    const { vysledky, celkem } = await hledej(d, { pocet: 6, filtr: b.filtr }); return { vysledky, celkem, kategorie: kategoriePro(d) };
   },
   // Při otevření aplikace zkontrolujeme hlídané zboží, které jsme neviděli víc než půl hodiny
   'POST hlidky/obnov': async ({ u }) => {
@@ -201,7 +202,7 @@ const api = {
   'POST vyrobek': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
     // Ceny karet v oddělení mají vlastní limit, jinak by procházení zablokovalo otevírání výrobků
-    if (b.karta) { omez('karta:' + u.id, 3000, 36e5); return cenaKarty(b.slug, b.varianta || null); }
+    if (b.karta) { omez('karta:' + u.id, 3000, 36e5); return cenaKarty(b.slug, b.varianta || null, !!b.presne); }
     omez('vyrobek:' + u.id, 1200, 36e5);
     const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined);
     if (!b.predem) videl(b.slug, b.varianta || null);
@@ -385,6 +386,9 @@ export const server = http.createServer(async (req, res) => {
   }
 });
 
+// Doma počkáme, až bude nové zboží přidané, ať ho první otevřená stránka už ukáže
+if (process.env.DOMA === '1' && process.env.KATALOG !== '0') await naplnZaklad().catch(e => console.error('Základní výrobky:', e.message));
+export const kolikZbozi = () => vitrina().oddeleni.reduce((s, o) => s + o.pocet, 0);
 const PORT = Number(process.env.PORT ?? 3000);
 server.listen(PORT, () => console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`));
 if (NA_RAILWAY && !process.env.RAILWAY_VOLUME_MOUNT_PATH) console.error('POZOR: Není připojený disk (Volume). Účty a historie cen se při příštím nasazení smažou.');

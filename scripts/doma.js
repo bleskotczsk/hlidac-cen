@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { vypniNaPortu } from './proces.js';
 
 const [hlavni, vedlejsi] = process.versions.node.split('.').map(Number);
 if (hlavni < 22 || hlavni === 22 && vedlejsi < 13) {
@@ -57,10 +58,15 @@ if (process.argv[2] === 'nastaveni') {
 
 const otevri = url => pust(...WIN ? ['cmd', ['/c', 'start', '', url]] : [MAC ? 'open' : 'xdg-open', [url]]);
 const kdoBezi = port => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) }).then(async r => (await r.text()).includes('HlídačCen') ? 'my' : 'jiny', e => e.cause?.code === 'ECONNREFUSED' || e.cause?.errors?.every(x => x.code === 'ECONNREFUSED') ? null : 'jiny');
+const cislo = s => Number(/'hc-(\d+)'/.exec(s)?.[1] ?? 0), VERZE = cislo(fs.readFileSync('public/sw.js', 'utf8'));
 let port = Number(process.env.PORT || 3000);
 for (let k; (k = await kdoBezi(port)); port++) if (k === 'my') {
-  console.log('\nHlídačCen už běží v jiném okně, jen otevírám prohlížeč.\nPokud jste právě stáhli novou verzi, zavřete nejdřív staré okno a spusťte ji znovu.\n');
-  otevri(`http://localhost:${port}`); process.exit(0);
+  const jeho = cislo(await fetch(`http://localhost:${port}/sw.js`, { signal: AbortSignal.timeout(3000) }).then(r => r.text(), () => ''));
+  if (jeho >= VERZE) { console.log('\nHlídačCen už běží v jiném okně, jen otevírám prohlížeč.\n'); otevri(`http://localhost:${port}`); process.exit(0); }
+  console.log('\nV jiném okně běží starší verze HlídačCen. Vypínám ji a spouštím novou.');
+  const spi = ms => new Promise(r => setTimeout(r, ms)); vypniNaPortu(port);
+  for (let i = 0; await kdoBezi(port) === 'my'; i++) { if (i === 8) console.log('\nPROSÍM ZAVŘETE STARÉ ČERNÉ OKNO HlídačCen. Nová verze se pak spustí sama.\n'); await spi(500); }
+  break;
 }
 process.env.PORT = String(port); process.env.DOMA = '1';
 await prevezmi(); zalozNastaveni();
@@ -94,7 +100,8 @@ const wifi = Object.entries(os.networkInterfaces()).filter(([n]) => !/docker|vet
 process.env.VEREJNA_URL ??= `http://${wifi ?? 'localhost'}:${port}`; // odkazy v e-mailech pak otevře i telefon na domácí síti
 
 if (!process.env.SMTP_URL && !process.env.BREVO_KLIC) console.log(`E-maily jsou vypnuté, k přihlášení stačí heslo a obnova hesla nefunguje. Zapnete je dvojklikem na ${NAST_KLIK}.`);
-await import('../server/index.js');
+console.log('Připravuji zboží, při prvním spuštění nové verze to chvilku trvá…');
+const { kolikZbozi } = await import('../server/index.js');
 for (let i = 0; i < 40 && await kdoBezi(port) !== 'my'; i++) await new Promise(r => setTimeout(r, 250));
-console.log(`\nHlídačCen běží. Toto okno nechte otevřené, zavřením aplikaci vypnete.\n\n  Na tomto počítači:         http://localhost:${port}${wifi ? `\n  V telefonu na stejné Wi-Fi: http://${wifi}:${port}` : ''}\n`);
+console.log(`\nHlídačCen běží, verze ${VERZE}, na výběr je ${kolikZbozi().toLocaleString('cs')} výrobků.\nToto okno nechte otevřené, zavřením aplikaci vypnete.\n\n  Na tomto počítači:         http://localhost:${port}${wifi ? `\n  V telefonu na stejné Wi-Fi: http://${wifi}:${port}` : ''}\n`);
 otevri(`http://localhost:${port}`);

@@ -21,7 +21,7 @@
 
 **Data** (účet, historie cen a nastavení) jsou mimo složku aplikace: ve Windows v `%LOCALAPPDATA%\HlidacCen`, na Macu v `~/Library/Application Support/HlidacCen`. Tuto složku zálohujte.
 
-**Nová verze:** zavřete okno aplikace, nový ZIP rozbalte kamkoli a spusťte. Účet i nastavení zůstanou. Ze starších verzí, které měly data ve své složce, si je aplikace při prvním spuštění sama zkopíruje a v okně napíše odkud.
+**Nová verze:** nový ZIP rozbalte kamkoli a spusťte. Starší verzi, která ještě běží, si aplikace sama vypne. Účet i nastavení zůstanou. Ze starších verzí, které měly data ve své složce, si je aplikace při prvním spuštění sama zkopíruje a v okně napíše odkud.
 
 ## Na internetu
 

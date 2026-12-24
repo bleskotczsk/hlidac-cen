@@ -97,3 +97,9 @@ export function nazevVarianty(nazev, varianta) {
   varianta = kratce(varianta);
   return varianta && !bezDia(nazev).includes(bezDia(varianta)) ? `${nazev}, ${varianta}` : nazev;
 }
+
+/** Jak lidé píšou a jak se zboží jmenuje v katalogu */
+export const JINAK = { __proto__: null, lednicka: ['lednic'], chladnicka: ['lednic'], mikrovlnka: ['mikrovln'], pneumatiky: ['pneu'], pneumatika: ['pneu'], topeni: ['primotop', 'konvektor'], panev: ['panv'], hrnec: ['hrnc'], granule: ['krmivo'], notas: ['notebook'], ntb: ['notebook'], telka: ['televiz'], tv: ['televiz'], boty: ['tenisk', 'obuv'], kolo: ['kola'], tuzky: ['pastel', 'pera'], tuzka: ['pastel', 'pera'], prani: ['praci'], delonghi: ['longhi'], horkovzdusna: ['fritez'], airfryer: ['fritez'], repro: ['reproduktor'], vune: ['parfem'], hracky: ['hrack', 'stavebnic', 'panenk'], mobil: ['mobiln'], zidle: ['zidl'], leky: ['vitamin'], plinky: ['pleny'], ifone: ['iphone'], ajfon: ['iphone'], iphon: ['iphone'], plejstejsn: ['playstation'], televise: ['televiz'], ledka: ['zarovk'] };
+const ZKRATKY = [[/\bgta ?(6|vi)\b/, 'grand theft auto vi'], [/\bgta ?(5|v)\b/, 'grand theft auto v'], [/\bgta\b/, 'grand theft auto'], [/\bcod\b/, 'call of duty'], [/\brdr ?2\b/, 'red dead redemption 2'], [/\brdr\b/, 'red dead redemption'], [/\bnfs\b/, 'need for speed'], [/\blotr\b/, 'lord of the rings'], [/\bplaystation ?([345])\b/, 'ps$1']];
+/** Dotaz s rozepsanými zkratkami („gta 6“ je Grand Theft Auto VI), nebo null, když v něm žádná není. */
+export const rozepis = dotaz => { const d = bezDia(dotaz); let s = d; for (const [a, b] of ZKRATKY) s = s.replace(a, b); return s === d ? null : s; };

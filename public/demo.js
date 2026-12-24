@@ -2,7 +2,7 @@
 import { analyza, maUpozornit, kc, pct } from './cena.js';
 import { oddeleniPro, zaradDo } from './oddeleni.js';
 import { vyfiltruj, pestre, jenZnacka } from './filtr.js';
-import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, jeDoplnek, balicek } from './varianty.js';
+import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, jeDoplnek, balicek, JINAK, rozepis } from './varianty.js';
 const KL = 'hlidac-cen-ukazka-2';
 const zaklad = { mena: 'CZK', zdroj: 'rucne', prah: 5, cil: null, puvodni: null, chyba: null, url: null, sklad: null, let: null };
 const chyba = m => { throw new Error(m); };
@@ -122,8 +122,6 @@ function nachystej(l) {
   const n = texty(l.map(x => radka(x.nazev))), v = texty(l.flatMap(x => x.varianty.map(y => radka(`${y.nazev} ${y.hledej ?? ''}`)))); let j = 0;
   l.forEach((x, i) => { const z = kategorieText(x.kategorie); x.t = { n: n[i], k: n[i] + z.slice(1), z, v: v.slice(j, j += x.varianty.length) }; });
 }
-// Jak lidé píšou a jak se zboží jmenuje v katalogu
-const JINAK = { __proto__: null, mikrovlnka: ['mikrovln'], pneumatiky: ['pneu'], pneumatika: ['pneu'], topeni: ['primotop', 'konvektor'], panev: ['panv'], hrnec: ['hrnc'], granule: ['krmivo'], notas: ['notebook'], ntb: ['notebook'], telka: ['televiz'], tv: ['televiz'], boty: ['tenisk', 'obuv'], kolo: ['kola'], tuzky: ['pastel', 'pera'], tuzka: ['pastel', 'pera'], prani: ['praci'], delonghi: ['longhi'], horkovzdusna: ['fritez'], airfryer: ['fritez'], repro: ['reproduktor'], vune: ['parfem'], hracky: ['hrack', 'stavebnic', 'panenk'], mobil: ['mobiln'], zidle: ['zidl'], leky: ['vitamin'], plinky: ['pleny'], ifone: ['iphone'], ajfon: ['iphone'], iphon: ['iphone'], plejstejsn: ['playstation'], televise: ['televiz'], ledka: ['zarovk'] };
 // „kočárek“ a „kočárky“, „strojek“ a „strojky“; u delších slov i uprostřed: „koloběžka“ v „elektrokoloběžky“
 const kmen = w => /\d/.test(w) || w.length < 5 ? w : /e[kc]$/.test(w) && w.length > 6 ? w.slice(0, -2) : w.slice(0, -1);
 const tvary = new Map();
@@ -189,7 +187,9 @@ function najdi(l, ss, dotaz) {
 let posledni = null;
 function hledej(l, dotaz) {
   if (posledni?.l === l && posledni.dotaz === dotaz) return posledni.v;
-  const v = vyhledej(l, dotaz); posledni = { l, dotaz, v }; return v;
+  let v = vyhledej(l, dotaz);
+  const cele = rozepis(dotaz), c = cele && vyhledej(l, cele); if (c?.r.length && !c.priblizne && !c.opraveno) { const mam = new Set(c.r.map(x => x.slug)); v = { ...c, r: [...c.r, ...(v.priblizne || v.opraveno ? [] : v.r.filter(x => !mam.has(x.slug)))] }; }
+  posledni = { l, dotaz, v }; return v;
 }
 function vyhledej(l, dotaz) {
   // „iphone17“ je „iphone 17“, pokud tak nezačíná žádný výrobek
