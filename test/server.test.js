@@ -111,6 +111,10 @@ test('ruční zápis', async () => {
 test('hledání a nejlevnější obchod', async () => {
   const { postavKatalog } = await import('../server/katalog.js');
   await postavKatalog();
+  // Na malém disku se katalog staví jinde a starý se nahradí; výsledek musí být stejný a nic po něm nezbude
+  await postavKatalog({ malo: true });
+  assert.deepEqual(fs.readdirSync(DATA).filter(x => x.startsWith('katalog')), ['katalog.db']);
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(x => x.startsWith('hc-katalog-')), []);
   let r = (await A('POST', 'hledani', { dotaz: 'Bósch WAN' })).d;
   assert.deepEqual(r.vysledky.map(v => v.slug), ['bosch-wan-28', 'kryt-pro-bosch-wan-28']);
   assert.equal((await A('POST', 'hledani', { dotaz: 'bosch neexistuje' })).d.vysledky[0].slug, 'bosch-wan-28');

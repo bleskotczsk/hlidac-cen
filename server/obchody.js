@@ -12,7 +12,7 @@ import { cistyNazev, dotazObchodu as dotaz, prvniVysledek } from '../public/vari
 export { cistyNazev, dotaz, prvniVysledek };
 
 const gunzip = promisify(zlib.gunzip), gzip = promisify(zlib.gzip);
-const MAPY = path.join(DATA, 'mapy'), DEN = 864e5, MAX_MAP = 110, MAX_OBCHODU = 200;
+const MAPY = path.join(DATA, 'mapy'), DEN = 864e5, MAX_MAP = 110, MAX_OBCHODU = 200, MAX_MAPY = 1e8;
 fs.mkdirSync(MAPY, { recursive: true });
 
 const domena = h => h.toLowerCase().replace(/^www\./, '');
@@ -141,8 +141,9 @@ async function mapa(web) {
     // Prázdná mapa bývá jen výpadek obchodu, zkusíme ji znovu za hodinu, ne až za týden
     if (!s.length) { const t = (Date.now() - 7 * DEN + 36e5) / 1e3; await fs.promises.utimes(f, t, t); }
     // Držíme jen naposledy stažené mapy, aby disk nerostl donekonečna
-    const vse = fs.readdirSync(MAPY).map(x => [path.join(MAPY, x), fs.statSync(path.join(MAPY, x)).mtimeMs]).sort((a, b) => b[1] - a[1]);
-    for (const [x] of vse.slice(MAX_OBCHODU)) fs.rmSync(x, { force: true });
+    let misto = MAX_MAPY;
+    fs.readdirSync(MAPY).map(x => { const p = path.join(MAPY, x), s = fs.statSync(p); return [p, s.mtimeMs, s.size]; }).sort((a, b) => b[1] - a[1])
+      .forEach(([x, , b], i) => { if ((misto -= b) < 0 || i >= MAX_OBCHODU) fs.rmSync(x, { force: true }); });
     return s;
   })().finally(() => mapyBezi.delete(f)));
   return mapyBezi.get(f);

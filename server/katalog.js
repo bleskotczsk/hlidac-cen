@@ -1,6 +1,7 @@
 // Vyhledávání zboží. Názvy bereme z veřejné mapy webu Zboží.cz do vlastního katalogu, takže samotné
 // hledání Zboží.cz nezatěžuje (jeho výsledky hledání robots.txt zakazuje). Ceny se čtou ze stránky výrobku.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
@@ -22,10 +23,14 @@ const otevri = () => { try { if (fs.existsSync(SOUBOR)) kat = new DatabaseSync(S
 otevri();
 export const stavKatalogu = () => ({ pripraven: !!kat, ...stav });
 
-export async function postavKatalog() {
+// Katalog má přes 230 MB. Na disku 0,5 GB (Railway zdarma) by se starý a nový vedle sebe nevešly
+const maloMista = () => { try { const d = fs.statfsSync(DATA); return d.bavail * d.bsize < 3.5e8; } catch { return false; } };
+
+export async function postavKatalog({ malo = maloMista() } = {}) {
   if (stav.bezi) return;
   stav = { hotovo: 0, celkem: 0, bezi: true };
-  const novy = SOUBOR + '.novy';
+  // Když je místa málo, stavíme v dočasné složce a starý katalog smažeme, až když je nový celý
+  const vedle = SOUBOR + '.novy', slozka = malo ? fs.mkdtempSync(path.join(os.tmpdir(), 'hc-katalog-')) : null, novy = slozka ? path.join(slozka, 'katalog.db') : vedle;
   let d;
   try {
     const mapa = await stahni(ZBOZI + '/sitemap/index.xml');
@@ -49,9 +54,10 @@ export async function postavKatalog() {
     d.close(); d = null;
     if (!n) throw new Chyba('V mapě webu nejsou výrobky.');
     kat?.close(); kat = null;
-    fs.renameSync(novy, SOUBOR);
+    if (slozka) { fs.rmSync(SOUBOR, { force: true }); await fs.promises.copyFile(novy, vedle); }
+    fs.renameSync(vedle, SOUBOR);
     console.log(`Katalog připraven: ${n} názvů.`);
-  } finally { d?.close(); fs.rmSync(novy, { force: true }); if (!kat) otevri(); stav.bezi = false; }
+  } finally { d?.close(); fs.rmSync(vedle, { force: true }); if (slozka) fs.rmSync(slozka, { recursive: true, force: true }); if (!kat) otevri(); stav.bezi = false; }
 }
 export function hlidejKatalog() {
   const kolo = () => {

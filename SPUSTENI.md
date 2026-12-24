@@ -1,12 +1,20 @@
 # Jak HlídačCen spustit
 
-Doporučená cesta je **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
+Doporučená cesta je **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
 
 Popisky tlačítek na Railway se mohou časem trochu lišit.
 
+## Nejdřív zdarma
+
+Nový účet na Railway má 30 dní na zkoušku s kreditem 5 USD a nechce platební kartu. Aplikace se vejde i na jeho disk 0,5 GB. Postup je stejný jako níže, jen v kroku 1 nezvolíte žádný tarif.
+
+- **Po 30 dnech, nebo když kredit dojde dřív, se aplikace zastaví.** Pak můžete přejít na tarif Free za 0 USD, nebo na Hobby. Free má měsíční kredit, ale stránky Railway uvádějí jednou 5 USD a jindy 1 USD. S 5 USD by aplikace měla vystačit celý měsíc, s 1 USD nejspíš ne.
+- **Railway ověřuje účet na GitHubu** podle stáří a aktivity. Neověřený účet dostane zkoušku s omezeným přístupem k síti a aplikace pak nemusí umět načítat ceny. V záznamu nasazení se to pozná podle `Katalog se nepodařilo stáhnout`.
+- **Účty a historii cen máte na disku.** Než zkouška skončí, rozhodněte se, jestli pokračovat, ať o ně nepřijdete.
+
 ## Railway krok za krokem
 
-1. **Účet.** Na [railway.com](https://railway.com) se přihlaste přes GitHub a zvolte tarif Hobby. Zkušební tarif nestačí: má disk jen 0,5 GB a ten by se při týdenní obnově katalogu zaplnil.
+1. **Účet.** Na [railway.com](https://railway.com) se přihlaste přes GitHub. Začněte zkouškou zdarma, nebo rovnou zvolte tarif Hobby.
 2. **Projekt.** Klikněte na **New Project**, vyberte nasazení z GitHubu a repozitář `hlidac-cen`. Když v seznamu není, povolte k němu Railway přístup v nastavení propojení s GitHubem (repozitář je soukromý). Railway najde `Dockerfile` a aplikaci sestaví.
 3. **Region.** V nastavení služby (**Settings**) zvolte Evropu, Amsterdam. Udělejte to před připojením disku, pozdější přesun znamená výpadek.
 4. **Adresa.** V **Settings → Networking** klikněte na **Generate Domain**. Když se zeptá na port, nechte ten nabízený.
@@ -40,7 +48,7 @@ Pak v aplikaci povolte upozornění a pošlete si zkušební.
 
 ## E-maily a přihlášení kódem
 
-Upozornění do telefonu a prohlížeče fungují bez nastavování. E-maily potřebujete na dvě věci: na kódy (přihlášení a obnova zapomenutého hesla) a na upozornění do pošty. Railway na tarifu Hobby běžné odesílání (SMTP) blokuje, proto aplikace umí posílat přes službu **Brevo**. Zdarma je 300 e-mailů denně a vlastní doménu k tomu mít nemusíte.
+Upozornění do telefonu a prohlížeče fungují bez nastavování. E-maily potřebujete na dvě věci: na kódy (přihlášení a obnova zapomenutého hesla) a na upozornění do pošty. Railway zdarma i na tarifu Hobby běžné odesílání (SMTP) blokuje, proto aplikace umí posílat přes službu **Brevo**. Zdarma je 300 e-mailů denně a vlastní doménu k tomu mít nemusíte.
 
 1. Založte si účet na [brevo.com](https://www.brevo.com).
 2. V **Settings → Senders, Domains, IPs → Senders** přidejte odesílatele se svým e-mailem a potvrďte ho kódem, který vám přijde. Bez vlastní domény uvidí příjemci adresu končící na `brevosend.com`.
