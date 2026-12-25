@@ -438,6 +438,25 @@ test('nová verze se ukáže hned: soubory nesou značku verze, i když si je pr
   for (const x of ['/', '/app.js', '/app.js?v=1-00000000', '/sw.js?v=' + v]) assert.equal((await fetch(Z + x)).headers.get('cache-control'), 'no-cache', x);
   assert.equal((await fetch(Z + '/api/ja')).headers.get('x-web'), v);
 });
+test('odpovědi aplikace: větší se balí, malé ne, a přihlášenému stránka předem řekne, co bude chtít', async () => {
+  const r = await fetch(Z + '/api/registrace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'baleni@example.cz', heslo: 'dlouheheslo' }) }); assert.equal(r.status, 200); const cookie = r.headers.get('set-cookie').split(';')[0];
+  const cti = (c, kod, dalsi = {}) => fetch(Z + c, { headers: { 'accept-encoding': kod, ...dalsi } });
+  const v = await cti('/api/vitrina', 'br', { cookie }), z = await cti('/api/vitrina', 'gzip', { cookie }), n = await cti('/api/vitrina', 'identity', { cookie });
+  assert.deepEqual([v, z, n].map(r => r.headers.get('content-encoding')), ['br', 'gzip', null]); assert.equal(v.headers.get('cache-control'), 'no-store');
+  const [a, b, c] = await Promise.all([v, z, n].map(r => r.json())); assert.deepEqual(a.oddeleni, c.oddeleni); assert.deepEqual(b.oddeleni, c.oddeleni);
+  assert.equal((await cti('/api/ja', 'br', { cookie })).headers.get('content-encoding'), null);
+  const host = await cti('/', 'br'), muj = await cti('/', 'br', { cookie }), h = await host.text(), m = await muj.text();
+  assert.ok(!h.includes('/api/') && ['ja', 'hlidky', 'vitrina'].every(x => m.includes(`href="/api/${x}" as="fetch"`))); assert.notEqual(host.headers.get('etag'), muj.headers.get('etag'));
+  assert.equal((await cti('/', 'br', { cookie, 'if-none-match': muj.headers.get('etag') })).status, 304); assert.equal((await cti('/', 'br', { 'if-none-match': muj.headers.get('etag') })).status, 200);
+  const o = await cti('/oddeleni/auto.avif', 'br'); assert.deepEqual([o.headers.get('content-type'), o.headers.get('cache-control')], ['image/avif', 'public, max-age=2592000']);
+});
+test('uložená kopie stránky: všechny soubory, které si schovává, existují a nesou značku verze', async () => {
+  const sw = fs.readFileSync('public/sw.js', 'utf8'), seznam = j => [...new RegExp(j + ' = \\[([^\\]]+)\\]').exec(sw)[1].matchAll(/'([^']+)'/g)].map(x => x[1]), v = (await fetch(Z + '/api/ja')).headers.get('x-web');
+  assert.ok(seznam('TEXTY').length > 9); for (const u of seznam('TEXTY')) { const r = await fetch(`${Z}${u}?v=${v}`); assert.deepEqual([r.status, r.headers.get('x-web')], [200, v], u); }
+  for (const u of seznam('STALE')) assert.equal((await fetch(Z + u)).status, 200, u);
+  // Soubor z jiné verze se pozná, aby se neuložil pod cizí značkou
+  assert.notEqual((await fetch(`${Z}/app.js?v=1-00000000`)).headers.get('x-web'), '1-00000000');
+});
 test('únik ze složky, zrušení účtu a úklid', async () => {
   assert.equal((await fetch(Z + '/..%2f..%2fpackage.json')).status, 404);
   assert.equal((await A('DELETE', 'ja', { heslo: 'x' })).s, 403);

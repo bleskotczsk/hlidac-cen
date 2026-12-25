@@ -163,6 +163,7 @@ export const HLASKY = {
   'Zboží.cz si řeklo o chvilku klidu. Zkuste to za minutu.': 'Zboží.cz asked for a short break. Try again in a minute.', 'Stránka neodpověděla včas.': 'The page did not respond in time.', 'K webu se nepodařilo připojit.': 'Could not connect to the website.',
   'Kontrola selhala.': 'The check failed.', 'Něco se pokazilo.': 'Something went wrong.',
   'Jste bez připojení. Zkuste to znovu, až budete online.': 'You are offline. Try again when you are back online.',
+  'Aplikace teď neodpovídá, počítač, na kterém běží, je nejspíš vypnutý. Zkuste to později.': 'The app is not responding, the computer it runs on is probably switched off. Try again later.',
   'Výrobky ukázky se nepodařilo načíst. Zkuste to znovu.': 'The demo products could not be loaded. Try again.', 'Tuhle variantu teď nikdo nenabízí novou.': 'Nobody sells this variant new right now.',
   'Tuhle variantu teď nikdo nenabízí.': 'Nobody sells this variant right now.', 'V ukázce není k dispozici.': 'Not available in the demo.', 'V ukázce tenhle výrobek není.': 'This product is not in the demo.',
   'Upozornění fungují': 'Alerts are working', 'Takhle se ozveme, až cena skutečně klesne.': 'This is how we will tell you when a price really drops.',

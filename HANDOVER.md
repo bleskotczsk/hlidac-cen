@@ -1,6 +1,6 @@
 # Předání projektu HlídačCen
 
-Stav k 25. 12. 2026, verze 26. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
+Stav k 25. 12. 2026, verze 27. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
 
 ## Ve zkratce
 
@@ -20,14 +20,16 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Verze 21 až 24: oprava načítání cen (MacBook Pro), recenze, rychlejší fotky a graf, nová verze se na webu ukáže hned | Poslané. Majitel po verzi 23 poslal snímek, na kterém odkaz „Přečíst recenze“ chybí: prohlížeč mu ukazoval starou stránku. Verze 24 to řeší, **potvrzené to zatím nemá** |
 | Verze 25: stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, majitel ji výslovně nepotvrdil |
 | Verze 26: graf ceny se ukáže dřív než nabídky, katalog má 777 507 výrobků v 3 112 kategoriích | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Vyzkoušená z rozbaleného ZIPu i přechodem z dat verzí 24 a 25, ale ne na Windows |
+| Verze 27: zrychlení celé aplikace, viz „Jak je to rychlé“ | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Výměna verzí 24 a 26 za 27 je vyzkoušená, ale ne na Windows |
+| Server na iPadu | Majitel se ptal. Nejde to spolehlivě: iPadOS programy na pozadí uspí. Prohlížet aplikaci na iPadu jde přes její adresu |
 | Tempo dotazů na Zboží.cz | **K rozhodnutí**, viz „Rizika“ |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
 | `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
 
-**První krok:** zeptejte se majitele, jaké číslo verze vidí v černém okně a jaké na webu dole v Nastavení. Obě mají být 26. Pak ať zkusí „Přečíst recenze“ pod názvem výrobku (třeba JBL Flip 7) a cenu MacBooku Pro.
+**První krok:** zeptejte se majitele, jaké číslo verze vidí v černém okně a jaké na webu dole v Nastavení. Obě mají být 27. Pak ať zkusí „Přečíst recenze“ pod názvem výrobku (třeba JBL Flip 7) a cenu MacBooku Pro.
 
-- Černé okno píše méně než 26: spustil starou složku.
-- Černé okno píše 26, web méně nebo nic: prohlížeč drží starou stránku, viz „Na co si dát pozor“.
+- Černé okno píše méně než 27: spustil starou složku.
+- Černé okno píše 27, web méně nebo nic: prohlížeč drží starou stránku, viz „Na co si dát pozor“.
 
 ## Spuštění pro vývoj
 
@@ -56,6 +58,7 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/index.js` | HTTP server, API, přihlášení, limity pokusů, hlavičky |
 | `server/katalog.js` | Zboží.cz: hledání, výrobek, ceny karet, oddělení, obnova kategorií, plnění ze `zaklad.json.br` |
 | `server/db.js` | Databáze `hlidac.db` a její úpravy při nové verzi |
+| `server/oddily.js` | Samostatné vlákno, které skládá, filtruje a řadí oddělení a úvodní výběr |
 | `server/ctenar.js` | Samostatné vlákno, které čte velký katalog názvů |
 | `server/stahni.js` | Veškeré stahování: fronta, rozestupy, `robots.txt`, zákaz adres vnitřní sítě |
 | `server/kontrola.js` | Plánovač hlídaných cen, každou minutu projde, co je na řadě |
@@ -71,7 +74,7 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `public/cena.js` | Pravidla, kdy je sleva skutečná. Sdílí je server i prohlížeč |
 | `public/obrazky.js` | Velikosti fotek a jejich načítání dopředu |
 | `public/en.js` | Anglické překlady |
-| `public/sw.js` | Provoz bez připojení, upozornění a číslo verze |
+| `public/sw.js` | Uložená kopie stránky a skriptů, provoz bez připojení, upozornění a číslo verze |
 | `scripts/doma.js` | Domácí spuštění dvojklikem |
 | `scripts/tunel.js` | Stažení a hlídání programu `cloudflared` |
 
@@ -86,7 +89,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 ## Jak vydat novou verzi
 
-1. V `public/sw.js` zvyšte číslo `hc-26` na další. Je to zároveň číslo verze: ukazuje se v černém okně i v Nastavení a nová verze podle něj pozná a vypne starší spuštěnou.
+1. V `public/sw.js` zvyšte číslo `hc-27` na další. Je to zároveň číslo verze: ukazuje se v černém okně i v Nastavení a nová verze podle něj pozná a vypne starší spuštěnou.
 2. Pusťte `npm test`.
 3. Změny uložte a nahrajte do `main`.
 4. Vytvořte ZIP z uloženého stavu:
@@ -106,7 +109,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
   - `soubor()` v `server/index.js` proto připisuje k adresám skriptů a stylů značku verze (`app.js?v=25-…`). Nové skripty volejte zápisem `'./nazev.js'`, jinak ji nedostanou.
   - API posílá značku v hlavičce `x-web`. Otevřená stránka podle ní pozná novou verzi a při nejbližším přechodu se načte znovu.
 - **Zboží.cz odpovídá i kódem 204** (prázdná odpověď), třeba na recenze výrobku, u kterého jsou jen hvězdičky. `stahni.js` pak vyhodí chybu s `prazdne: true` a volající ji musí ošetřit.
-- **Katalog je velký, nečtěte ho najednou.** Dotaz přes celou tabulku `vyrobky` zdrží celý web, protože SQLite běží v hlavním vlákně. Oddělení se skládají po kategoriích s přestávkami (`slozOddeleni`), hledá se v jednom dlouhém textu (`postavRejstrik`) a počty jsou v mezipaměti (`poctyKategorii`).
+- **Katalog je velký, nečtěte ho najednou.** Dotaz přes celou tabulku `vyrobky` zdrží celý web, protože SQLite běží v hlavním vlákně. Oddělení a úvodní výběr proto skládá vlákno (`server/oddily.js`) a hledá se v textu rozděleném na bloky (`rejstrikZbozi`): malá mapa začátků slov u každého řekne, které bloky jde přeskočit.
 - **Graf nečeká na nabídky** (`vyvojCeny` v `server/katalog.js`). Vývoj ceny se stahuje podle čísla výrobku ve sloupci `cislo`. Kladné číslo je jisté a graf se pošle hned. **Záporné znamená, že výrobek má varianty nebo to nevíme:** seznam totiž uvádí číslo jedné z variant, a to nemusí být ta, která se otevře. Graf se pak pošle, až se číslo ověří podle nabídek. Kdyby se znaménko ignorovalo, ukázal by se u zboží graf jiné velikosti nebo barvy.
 - **Fronta dotazů** (`server/stahni.js`) drží pro Zboží.cz nejvýš 4 odeslané dotazy v libovolné sekundě. Karty a práce na pozadí smí zabrat nejvýš dva naráz, aby výrobek a graf, na které někdo čeká, nestály za nimi.
 - **`net.BlockList` míchá IPv4 a IPv6.** Rozsah `::1/64` zachytí i všechny adresy IPv4, to byla příčina téže chyby. Každý druh adres musí mít vlastní seznam.
@@ -115,6 +118,26 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 - **Soubory `.bat`** musí zůstat v ASCII a s konci řádků CRLF.
 - **Když se změní, co se ukládá o lidech,** upravte i text v `server/soukromi.js`.
 - **Obchody, které roboty odmítají** (třeba Alza), se neobcházejí. Cena se u nich zapisuje ručně.
+
+## Jak je to rychlé
+
+Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. Doby jsou v milisekundách.
+
+| Co | Verze 26 | Verze 27 |
+|---|---|---|
+| Úvodní stránka poprvé (počítač / slabší mobil) | 457 / 979 | 316 / 636 |
+| Úvodní stránka znovu | 345 / 867 | 178 / 732 |
+| Od kliknutí na oddělení po zboží | 257–1 527 / 487–848 | 51–147 / 102–242 |
+| Stažená data při první návštěvě | 1 011 kB | 416 kB |
+| Spuštění na počítači | 2 300 | 300–800 |
+
+Čím to je a co při úpravách nerozbít:
+
+- **První stránky oddělení jsou připravené předem**, i se začátky všech řazení, a leží v tabulce `stav` pod klíči `odd:…`. Obnovují se po hodině. Když změníte jejich tvar, upravte i kontrolu v `ulozena()`, jinak by se četly uložené ze staré verze.
+- **Stránka začíná z uložené kopie.** `sw.js` vrátí `/` hned z paměti prohlížeče a `app.js` vykreslí minulou úvodní stránku z `localStorage` (`hc-domu`). Čerstvá data se jen dopíšou. Kopie se maže při odhlášení a zrušení účtu, a kdyby se do ní přidávaly další údaje, patří o tom zmínka do `server/soukromi.js`.
+- **Novou verzi pozná stránka z hlavičky `x-web`**, smaže uloženou kopii (`obnovStranku`) a jednou se načte znovu. Vyzkoušejte to při každé změně `sw.js`, chyba by lidi nechala na staré verzi.
+- **Oddělení a hledání se načítají dopředu** už při najetí, dotyku nebo krátké pauze v psaní (`vypisDopredu`). Takový dotaz má `predem: true` a server kvůli němu nestahuje ceny ze Zboží.cz.
+- **Obrázky v `public/regal` a `public/oddeleni` jsou dvakrát:** AVIF pro dnešní prohlížeče, WebP pro starší. Když přidáte nový, udělejte obě podoby, hlídá to test. Stačí dvojnásobek velikosti, ve které se ukazují, tedy 380 × 520 a 440 × 360 bodů.
 
 ## Rizika
 
@@ -141,7 +164,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 - `oddeleni` je stejně dlouhé jako `kategorie` a říká, kam kategorie patří, když to z názvu nejde poznat. Nula znamená „podle názvu“. Opravit špatné zařazení jde tady, bez zásahu do kódu.
 - `vzory` jsou čísla výrobků, přes které se obnovují ceny kategorie (`obnovKategorii`). Záporné číslo je výrobek, který už nikdo neprodává: přes něj přijde celá kategorie, až 900 kusů na tři dotazy. Kladná čísla jsou nejžádanější kusy, ty vrátí jen zboží v podobné ceně a slouží jako záloha.
 - **Každý výrobek musí být na vlastním řádku a řádky seřazené podle adresy.** Server soubor čte po kouscích a zápis je díky tomu rychlý. Že se soubor změnil, pozná podle velikosti.
-- Orientační ceny („asi“) se ukazují jen týden od data v `cas`, tedy do 1. 1. 2027. Potom karta čeká na skutečnou cenu.
+- Orientační ceny („asi“) se ukazují třicet dní od data v `cas` (`odhadPlati`). Potom karta čeká na skutečnou cenu.
 - GitHub nepřijme soubor nad 100 MB, místa je tedy ještě dost.
 
 **Co v něm je:** jen zboží s fotkou a cenou. 21 % prodává jediný obchod. Vynechané je erotické a intimní zboží, tabák, alkohol, léky, pyrotechnika, střelné zbraně a prostředky k sebeobraně. Lovecké nože, mačety a harpuny v něm jsou.

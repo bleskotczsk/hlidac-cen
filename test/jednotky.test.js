@@ -188,6 +188,35 @@ test('základ po řádcích doplní jen neznámé zboží a kategorii zařadí p
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
+test('oddělení se skládá předem ve vlastním vlákně a vychází stejně jako přímý výpočet', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-oddil-')), url = f => JSON.stringify(new URL(f, import.meta.url).href), S = ['nejlevnejsi', 'nejdrazsi', 'obchody', 'slevy', 'hodnoceni'];
+  const pust = kod => JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', `const k = await import(${url('../server/katalog.js')}), { db } = await import(${url('../server/db.js')}), F = await import(${url('../public/filtr.js')}); ${kod}`], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
+  try {
+    const r = pust(`const vloz = db.prepare('INSERT INTO vyrobky(slug,nazev,hledani,kat,znacka,od,obchodu,hod,hlasu,pokles,cas) VALUES(?,?,?,?,?,?,?,?,?,?,?)'), K = ['Pračky', 'Vysavače', 'Žehličky'], ted = Date.now(), vse = [];
+      for (let i = 0; i < 900; i++) { const x = { slug: 'stroj-' + i, kategorie: K[i % 3], znacka: ['Bosch', 'LG', 'AEG'][i % 5 % 3], od: 1000 + i * 37 % 991 * 10, obchodu: 1 + i * 7 % 40, hod: 60 + i % 40, hlasu: i % 60, pokles: i % 9 ? null : 5 + i % 30, minrok: false }; vse.push(x); vloz.run(x.slug, 'Stroj ' + i, ' stroj ' + i, x.kategorie, x.znacka, x.od, x.obchodu, x.hod, x.hlasu, x.pokles, ted); }
+      const o = await k.vOddeleni('domacnost'), shoda = [];
+      for (const filtr of [null, { kategorie: ['Pračky'] }, { kategorie: ['Vysavače', 'Neznámá'] }, { znacky: ['LG'], od: 3000 }]) for (const razeni of ${JSON.stringify(S)}) for (const od of [0, 24]) {
+        const poradi = F.pestre(vse.slice().sort((a, b) => b.obchodu - a.obchodu || (a.slug < b.slug ? -1 : 1))), v = F.vyfiltruj(poradi, filtr, razeni), s = await k.vOddeleni('domacnost', { filtr, razeni, od });
+        const cena = l => l.map(x => [x.od, x.obchodu, x.hod, x.pokles ?? 0][{ nejlevnejsi: 0, nejdrazsi: 0, obchody: 1, hodnoceni: 2, slevy: 3 }[razeni]]);
+        shoda.push(s.celkem === v.l.length && s.vse === 900 && JSON.stringify(cena(s.vysledky)) === JSON.stringify(cena(v.l.slice(od, od + 24)))); }
+      const nez = (await k.vOddeleni('domacnost', { filtr: { kategorie: ['Neznámá'] } })).moznosti.kategorie, strucne = await k.vOddeleni('domacnost', { strucne: true });
+      let chyba = ''; try { await k.vOddeleni('nesmysl'); } catch (e) { chyba = e.message; }
+      const ulozeno = JSON.parse(db.prepare("SELECT hodnota FROM stav WHERE klic='odd:domacnost'").get().hodnota); delete ulozeno.razene; db.prepare("UPDATE stav SET hodnota=? WHERE klic='odd:domacnost'").run(JSON.stringify(ulozeno));
+      console.log(JSON.stringify({ shoda, vse: o.vse, prvni: o.vysledky.length, nez, strucne: Object.keys(strucne), chyba }));`);
+    assert.ok(r.shoda.length === 40 && r.shoda.every(Boolean), JSON.stringify(r.shoda)); assert.deepEqual([r.vse, r.prvni], [900, 24]);
+    // Zvolená kategorie, která v oddělení není, musí ve filtru zůstat, jinak by nešla odškrtnout
+    assert.deepEqual(r.nez.map(x => [x.nazev, x.pocet]).sort(), [['Neznámá', 0], ['Pračky', 300], ['Vysavače', 300], ['Žehličky', 300]]);
+    assert.deepEqual(r.strucne, ['vysledky']); assert.match(r.chyba, /nemáme/);
+    // Uložená stránka v jiném tvaru (z jiné verze aplikace) se složí znovu
+    assert.equal(pust(`console.log(JSON.stringify((await k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' })).vysledky.length));`), 24);
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+test('vlastní obrázky mají úspornou i náhradní podobu', () => {
+  const kde = new URL('../public/', import.meta.url), je = f => fs.existsSync(new URL(f, kde));
+  for (const s of ['regal', 'oddeleni']) { const l = fs.readdirSync(new URL(s, kde)), n = new Set(l.map(f => f.replace(/\.\w+$/, ''))); assert.ok(n.size >= 18); for (const x of n) assert.ok(je(`${s}/${x}.avif`) && je(`${s}/${x}.webp`), `${s}/${x}`); }
+});
+
 test('filtr bere „Asus“ a „ASUS“ jako jednu značku', () => {
   const l = [{ znacka: 'ASUS', od: 10, obchodu: 1 }, { znacka: 'Asus', od: 20, obchodu: 1 }, { znacka: 'ASUS', od: 30, obchodu: 1 }, { znacka: 'HP', od: 5, obchodu: 1 }];
   assert.deepEqual(vyfiltruj(l, {}).moznosti.znacky, [{ nazev: 'ASUS', pocet: 3 }, { nazev: 'HP', pocet: 1 }]);

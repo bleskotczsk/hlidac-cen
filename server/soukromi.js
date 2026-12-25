@@ -14,7 +14,7 @@ export function soukromi() {
 <li><b>Adresu pro upozornění</b> do prohlížeče nebo telefonu, pokud si je zapnete.</li>
 <li><b>Jazyk</b>, který jste si zvolili.</li></ul>
 <p>IP adresu používáme jen k omezení počtu pokusů o přihlášení. Držíme ji jen v paměti, nejdéle zhruba den, a do databáze ji nezapisujeme.</p>
-<h2>Cookies</h2><p>Jen dvě nezbytné: jedna drží přihlášení (180 dní), druhá si pamatuje důvěryhodné zařízení (30 dní, když o to požádáte). Reklamní ani měřicí cookies nepoužíváme. Vzhled, nedávno otevřené zboží a historie hledání zůstávají ve vašem prohlížeči.</p>
+<h2>Cookies</h2><p>Jen dvě nezbytné: jedna drží přihlášení (180 dní), druhá si pamatuje důvěryhodné zařízení (30 dní, když o to požádáte). Reklamní ani měřicí cookies nepoužíváme. Vzhled, nedávno otevřené zboží, historie hledání a naposledy zobrazená úvodní stránka zůstávají ve vašem prohlížeči.</p>
 <h2>Kdo se k údajům dostane</h2><ul>
 <li>Připojení k aplikaci může zajišťovat Cloudflare nebo jiný hostitel, přes kterého prochází provoz.</li>
 ${mailZapnuty ? '<li>E-maily s kódy a upozorněními doručuje poštovní služba provozovatele.</li>\n' : ''}<li>Upozornění do prohlížeče doručuje výrobce prohlížeče, třeba Google, Apple nebo Mozilla.</li>

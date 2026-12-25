@@ -19,7 +19,7 @@ export const kolik = f => f.kategorie.length + f.znacky.length + (f.od != null |
 // U pár hlasů procenta nic neznamenají, proto je přitahujeme k průměru
 const znamka = x => x.hod ? (x.hod * (x.hlasu || 1) + 78 * 15) / ((x.hlasu || 1) + 15) : 0;
 const cislo = (v, jinak) => v ?? jinak;
-const RADIT = {
+export const RADIT = {
   nejlevnejsi: (a, b) => cislo(a.od, Infinity) - cislo(b.od, Infinity) || b.obchodu - a.obchodu,
   nejdrazsi: (a, b) => cislo(b.od, -1) - cislo(a.od, -1) || b.obchodu - a.obchodu,
   slevy: (a, b) => (b.pokles ?? 0) - (a.pokles ?? 0) || !!b.minrok - !!a.minrok || b.obchodu - a.obchodu,

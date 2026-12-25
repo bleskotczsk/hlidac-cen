@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
-import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, ucSe, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni } from './katalog.js';
+import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, pripravOddeleni, ucSe, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { recenze } from './recenze.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
@@ -212,14 +212,14 @@ const api = {
   },
   'GET hlidky': ({ u }) => q(HL + ' ORDER BY h.vytvoreno DESC').all(u.id).map(naVen),
   'POST hledani': ({ u, b }) => {
-    omez('hledani:' + u.id, 900, 36e5);
-    return hledej(text(b.dotaz, 200), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? '') });
+    omez('hledani:' + u.id, 3000, 36e5);
+    return hledej(text(b.dotaz, 200), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? ''), predem: !!b.predem });
   },
   'POST naseptavac': async ({ u, b }) => {
-    omez('naseptavac:' + u.id, 1500, 36e5);
+    omez('naseptavac:' + u.id, 3000, 36e5);
     const d = text(b.dotaz, 80);
     if (d.length < 2) return { vysledky: [], kategorie: [], celkem: 0 };
-    const { vysledky, celkem } = await hledej(d, { pocet: 6, filtr: b.filtr }); return { vysledky, celkem, kategorie: kategoriePro(d) };
+    const { vysledky, celkem, neuplne } = await hledej(d, { pocet: 6, filtr: b.filtr }); return { vysledky, celkem, neuplne: neuplne || undefined, kategorie: kategoriePro(d) };
   },
   // Při otevření aplikace zkontrolujeme hlídané zboží, které jsme neviděli víc než půl hodiny
   'POST hlidky/obnov': async ({ u }) => {
@@ -230,8 +230,8 @@ const api = {
   'GET vitrina': () => vitrina(),
   'GET kategorie': () => kategorie(),
   'POST oddeleni': ({ u, b }) => {
-    omez('hledani:' + u.id, 900, 36e5);
-    return vOddeleni(text(b.id, 20), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? '') });
+    omez('hledani:' + u.id, 3000, 36e5);
+    return vOddeleni(text(b.id, 20), { od: odKud(b), filtr: b.filtr, razeni: String(b.razeni ?? ''), strucne: !!b.strucne, predem: !!b.predem });
   },
   'POST vyrobek': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
@@ -380,7 +380,7 @@ async function telo(req) {
   return b;
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.avif': 'image/avif', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 // Texty posíláme zabalené a jen když se změnily; obrázky si prohlížeč den pamatuje
 const zabalene = new Map();
 // Cloudflare umí prohlížeči nařídit, ať si skripty a styly nechá i několik hodin, bez ohledu na naše hlavičky. Nová verze by se
@@ -393,26 +393,46 @@ function oznac() {
   return znackaWebu;
 }
 oznac();
+const baleni = req => { const a = req.headers['accept-encoding'] ?? ''; return /\bbr\b/.test(a) ? 'br' : /\bgzip\b/.test(a) ? 'gzip' : null; };
+/** Data, která stránka po otevření hned potřebuje. Prohlížeč o ně požádá souběžně se skripty, a ne až po jejich stažení. */
+const PREDEM = '<link rel="preload" href="/api/ja" as="fetch" crossorigin="anonymous"><link rel="preload" href="/api/hlidky" as="fetch" crossorigin="anonymous"><link rel="preload" href="/api/vitrina" as="fetch" crossorigin="anonymous">\n';
+async function obsah(f, typ, stranka, v, predem) {
+  let d = await fs.promises.readFile(f);
+  if (stranka) d = Buffer.from(d.toString().replace('<html lang="cs">', `<html lang="cs" data-verze="${CISLO}">`).replace(/((?:href|src)="[a-z]+\.(?:js|css))"/g, `$1?v=${v}"`).replace('<link rel="stylesheet"', x => (predem ? PREDEM : '') + x));
+  else if (v && typ === '.js') d = Buffer.from(d.toString().replace(/'(\.\/[a-z]+\.js)'/g, `'$1?v=${v}'`));
+  return d;
+}
 async function soubor(req, res, cesta, chce) {
   const f = path.join(PUBLIC, cesta === '/' ? 'index.html' : cesta), typ = path.extname(f);
   try {
-    const stranka = f === path.join(PUBLIC, 'index.html'), v = stranka ? oznac() : typ === '.js' || typ === '.css' ? chce === znackaWebu && chce : '';
+    const stranka = f === path.join(PUBLIC, 'index.html'), predem = stranka && !!zeSusenky(req, 'hc'), v = stranka ? oznac() : typ === '.js' || typ === '.css' ? chce === znackaWebu && chce : '';
     if (!f.startsWith(PUBLIC + path.sep) || f.includes('\0')) throw 0;
-    const { mtimeMs, size } = await fs.promises.stat(f), znacka = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}${v ? '-' + v : ''}"`;
-    const h = { 'content-type': MIME[typ] ?? 'application/octet-stream', 'cache-control': /^\.(webp|png|woff2)$/.test(typ) ? 'public, max-age=86400' : v && !stranka && cesta !== '/sw.js' ? 'public, max-age=31536000, immutable' : 'no-cache', etag: znacka, vary: 'accept-encoding' };
+    const { mtimeMs, size } = await fs.promises.stat(f), znacka = `W/"${size.toString(36)}-${Math.trunc(mtimeMs).toString(36)}${v ? '-' + v : ''}${predem ? '-p' : ''}"`;
+    const h = { 'content-type': MIME[typ] ?? 'application/octet-stream', etag: znacka, vary: 'accept-encoding',
+      'cache-control': typ === '.woff2' ? 'public, max-age=31536000, immutable' : /^\.(webp|avif|png)$/.test(typ) ? 'public, max-age=2592000' : v && !stranka && cesta !== '/sw.js' ? 'public, max-age=31536000, immutable' : 'no-cache' };
+    // Podle téhle hlavičky pozná uložená kopie stránky, že soubor opravdu patří k verzi, o kterou žádala
+    if (stranka || v) h['x-web'] = znackaWebu;
     if (req.headers['if-none-match'] === znacka) { res.writeHead(304, h).end(); return; }
-    let d = await fs.promises.readFile(f);
-    if (stranka) d = Buffer.from(d.toString().replace('<html lang="cs">', `<html lang="cs" data-verze="${CISLO}">`).replace(/((?:href|src)="[a-z]+\.(?:js|css))"/g, `$1?v=${v}"`));
-    else if (v && typ === '.js') d = Buffer.from(d.toString().replace(/'(\.\/[a-z]+\.js)'/g, `'$1?v=${v}'`));
-    const druh = /^\.(html|js|css|svg|webmanifest)$/.test(typ) && /\b(br|gzip)\b/.exec(req.headers['accept-encoding'] ?? '') && (/\bbr\b/.test(req.headers['accept-encoding']) ? 'br' : 'gzip');
+    const druh = /^\.(html|js|css|svg|webmanifest)$/.test(typ) && baleni(req), k = `${druh} ${f}${v ? ' v' : ''}${predem ? ' p' : ''}`; let d;
     if (druh) {
-      const k = `${druh} ${f}${v ? ' v' : ''}`, z = zabalene.get(k);
-      if (z?.znacka === znacka) d = z.d;
-      else { d = await (druh === 'br' ? brotli(d) : gzip(d)); zabalene.set(k, { znacka, d }); }
-      h['content-encoding'] = druh;
-    }
+      let z = zabalene.get(k);
+      if (z?.znacka !== znacka) { d = await obsah(f, typ, stranka, v, predem); zabalene.set(k, z = { znacka, d: await (druh === 'br' ? brotli(d) : gzip(d)) }); }
+      d = z.d; h['content-encoding'] = druh;
+    } else d = await obsah(f, typ, stranka, v, predem);
     res.writeHead(200, { ...h, 'content-length': d.length }).end(d);
   } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Nenalezeno'); }
+}
+/** Nejlepší zabalení velkého skriptu trvá i půl vteřiny. Uděláme ho hned po spuštění, ať na něj nečeká první návštěvník. */
+async function zabalPredem() {
+  const res = { writeHead: () => res, end: () => res };
+  for (const cookie of ['', 'hc=x']) await soubor({ headers: { cookie, 'accept-encoding': 'br' } }, res, '/', null);
+  for (const f of TEXTY.filter(f => f !== 'demo.js')) await soubor({ headers: { 'accept-encoding': 'br' } }, res, '/' + f, znackaWebu);
+}
+/** Odpověď aplikace. Větší zabalíme: domácí připojení posílá ven pomalu a seznam oddělení se tím zmenší čtyřikrát. */
+async function odpovez(req, res, v) {
+  let d = Buffer.from(JSON.stringify(v)); const h = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', vary: 'accept-encoding' }, druh = d.length > 1400 && baleni(req);
+  if (druh) { d = await (druh === 'br' ? brotli(d, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: d.length } }) : gzip(d, { level: 5 })); h['content-encoding'] = druh; }
+  res.writeHead(200, { ...h, 'content-length': d.length }).end(d);
 }
 
 export const server = http.createServer(async (req, res) => {
@@ -447,7 +467,7 @@ export const server = http.createServer(async (req, res) => {
     if (!f) throw new Chyba('Nenalezeno.', 404);
     const v = await f(ctx);
     if (v.presmeruj) { res.writeHead(302, { location: v.presmeruj, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(); return; }
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(v));
+    await odpovez(req, res, v);
   } catch (e) {
     const zname = e instanceof Chyba;
     if (!zname && !(e instanceof URIError)) console.error(e);
@@ -460,7 +480,8 @@ export const server = http.createServer(async (req, res) => {
 if (DOMA && process.env.KATALOG !== '0') await naplnZaklad().catch(e => console.error('Základní výrobky:', e.message));
 export const kolikZbozi = () => vitrina().oddeleni.reduce((s, o) => s + o.pocet, 0);
 const PORT = Number(process.env.PORT ?? 3000);
-server.listen(PORT, () => console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`));
+server.keepAliveTimeout = 65e3; server.headersTimeout = 66e3; // tunel si spojení drží otevřená; kdybychom je po pěti vteřinách zavírali, navazoval by je pořád znovu
+server.listen(PORT, () => { console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`); zabalPredem().then(() => process.env.KATALOG !== '0' && pripravOddeleni()).catch(e => console.error('Příprava po spuštění:', e.message)); });
 if (NA_RAILWAY && !process.env.RAILWAY_VOLUME_MOUNT_PATH) console.error('POZOR: Není připojený disk (Volume). Účty a historie cen se při příštím nasazení smažou.');
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { db.close(); process.exit(0); });
 if (process.env.PLANOVAC !== '0') { spustPlanovac(); if (process.env.KATALOG !== '0') { hlidejKatalog(); ucSe(); } }

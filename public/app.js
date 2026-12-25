@@ -7,7 +7,7 @@ import { PRAZDNY, HODNOCENI, OBCHODU, kolik, doAdresy, zAdresy, zDotazu } from '
 import { t, sklon, misto, jazyk, nastavJazyk, ulozJazyk, ulozenyJazyk, preloz, naCesky, tKategorie, tBarva } from './jazyk.js';
 
 const UKAZKA = document.documentElement.dataset.ukazka !== undefined, VERZE = document.documentElement.dataset.verze;
-const { api: zdroj, obrazek, zastarala } = await import(UKAZKA ? './demo.js' : './api.js');
+const { api: zdroj, obrazek, zastarala, obnovStranku } = await import(UKAZKA ? './demo.js' : './api.js');
 // Kam patří kategorie, poznáme podle názvu. Kde by to nesedělo, pošle oddělení server spolu s výrobkem.
 const zarad = d => { if (d?.odd) zaradDo(d.kategorie ?? d.nazev, d.odd); };
 const api = (...a) => zdroj(...a).then(d => { zarad(d); for (const l of Object.values(d ?? {})) if (Array.isArray(l)) l.forEach(zarad); return d; }, e => { e.message = preloz(e.message); throw e; });
@@ -55,9 +55,26 @@ const kartaHlidky = (w, a) => {
   <span class="radek"><span class="cena">${cena(a.cena, w.mena)}</span><span class="jiskra" data-graf="${w.id}"></span></span></a>`;
 };
 /** Regál s výřezy výrobků; ceny se doplní, jakmile je známe. */
-const regal = (l, odkazy = true) => `<div class="regal" ${odkazy ? 'role="group" aria-label="' + t('Vystavené zboží, posouvejte do stran') + '" tabindex="0"' : 'aria-hidden="true"'}>${l.map((r, i) => { const el = odkazy ? 'a' : 'span'; return `<${el} class="kus" style="--i:${i}"${odkazy ? ` href="#v-${klicKarty(r)}" data-k="${klicKarty(r)}"` : ''}><span class="stoji"><img src="regal/${r.slug}.webp" alt="" style="--v:${r.velikost}"></span><span class="etiketa"><b>${esc(r.nazev)}</b>${odkazy ? cenaRegalu(r) : r.od ? cenaRegalu(r) : '<small></small>'}</span></${el}>`; }).join('')}</div>`;
+// Vlastní obrázky jsou v AVIF, který má polovinu velikosti. Prohlížeč, který ho neumí, dostane WebP (viz posluchač chyb dole).
+let format = 'avif';
+const regal = (l, odkazy = true) => `<div class="regal" ${odkazy ? 'role="group" aria-label="' + t('Vystavené zboží, posouvejte do stran') + '" tabindex="0"' : 'aria-hidden="true"'}>${l.map((r, i) => { const el = odkazy ? 'a' : 'span'; return `<${el} class="kus" style="--i:${i}"${odkazy ? ` href="#v-${klicKarty(r)}" data-k="${klicKarty(r)}"` : ''}><span class="stoji"><img src="regal/${r.slug}.${format}" alt="" style="--v:${r.velikost}"></span><span class="etiketa"><b>${esc(r.nazev)}</b>${odkazy ? cenaRegalu(r) : r.od ? cenaRegalu(r) : '<small></small>'}</span></${el}>`; }).join('')}</div>`;
 const tipy = () => ['iPhone 17', 'PlayStation 5', t('Fritéza'), 'Lego', 'Dyson', 'Nike'];
-let vyloha = null, vylohaCas = 0, predemVitrina = null;
+let vyloha = null, vylohaCas = 0, nesuVylohu = null;
+// Minulý stav úvodní stránky zůstává v prohlížeči. Po otevření ho ukážeme hned a čerstvá data do něj jen dopíšeme.
+const DOMU = 'hc-domu', zahodDomu = () => { try { localStorage.removeItem(DOMU); } catch { /* bez úložiště */ } };
+const ulozDomu = () => { if (UKAZKA || !ja) return; try { localStorage.setItem(DOMU, JSON.stringify({ verze: VERZE, cas: Date.now(), ja, hlidky, vyloha }, (k, v) => ['pta', 'nejde', 'zmena'].includes(k) ? undefined : v)); } catch { zahodDomu(); } };
+const minule = () => { try { const d = JSON.parse(localStorage.getItem(DOMU)); return d?.verze === VERZE && d.ja && Array.isArray(d.hlidky) && d.cas > Date.now() - 14 * 864e5 ? d : null; } catch { return null; } };
+const SEZNAMY = ['regal', 'slevy', 'oblibene'], tvarVylohy = v => JSON.stringify([v.oddeleni, ...SEZNAMY.map(s => (v[s] ?? []).map(x => [x.slug, x.varianta, x.pokles >= 5 && Math.round(x.pokles), !!x.minrok, x.obrazek]))]);
+/** Načte zboží na úvodní stránku. Když je stejné jako to, co už ukazujeme, dopíše jen změněné ceny a vrátí false: překreslovat není co. */
+const novaVyloha = () => nesuVylohu ??= api('GET', 'vitrina').then(v => {
+  const stara = vyloha; vylohaCas = Date.now();
+  if (!stara || tvarVylohy(stara) !== tvarVylohy(v)) { vyloha = v; return true; }
+  for (const s of SEZNAMY) (v[s] ?? []).forEach((n, i) => {
+    const x = stara[s][i]; if ((x.cas ?? 0) > (n.cas ?? 0)) return; // tuhle cenu jsme mezitím ověřili sami
+    const jina = x.od !== n.od || x.obchodu !== n.obchodu || !!x.odhad !== !!n.odhad; Object.assign(x, { odhad: undefined, presne: undefined }, n); if (jina) prepisCenu(x);
+  });
+  return false;
+}).finally(() => { nesuVylohu = null; });
 /** Řada karet do stran. Šipka vlevo se objeví, až je kam se vracet, šipka vpravo zmizí na konci. */
 const rada = () => `<div class="rada"><div class="mriz posuv"></div><button type="button" class="sipka vlevo" data-posun="-1" aria-label="${t`Předchozí zboží`}" hidden>${ikona('dal')}</button><button type="button" class="sipka" data-posun="1" aria-label="${t`Další zboží`}" hidden>${ikona('dal')}</button></div>`;
 function napojRadu(r) {
@@ -90,21 +107,22 @@ function samo(el, dal, ukazatel) {
   for (const u of ['pointerdown', 'touchmove', 'wheel', 'keydown']) el.addEventListener(u, znovu, { passive: true });
   // Myš, která se nad zbožím zrovna hýbe, nejspíš míří na některé z nich. Stojící myš střídání nebrání.
   el.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') mys = performance.now() + 1000; }, { passive: true });
-  const videt = () => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 60 && r.top < innerHeight - 60; };
+  // Jestli je zboží na obrazovce, hlásí prohlížeč sám. Měřit to při každém tiku by ho nutilo znovu a znovu počítat rozložení stránky.
+  let videt = false; const oko = new IntersectionObserver(l => { videt = l.at(-1).isIntersecting; }, { rootMargin: '-60px 0px' }); oko.observe(el);
   const hodiny = setInterval(async () => {
-    if (!el.isConnected) { clearInterval(hodiny); return; }
+    if (!el.isConnected) { clearInterval(hodiny); oko.disconnect(); return; }
     const ted = performance.now(), dt = Math.min(ted - pred, 1000); pred = ted;
-    if (stoji || meni || dlg.open || !videt()) return;
+    if (stoji || meni || dlg.open || !videt || document.hidden) return;
     ubehlo += dt; ukazatel?.style.setProperty('--p', Math.min(1, ubehlo / PO).toFixed(3));
     if (ubehlo < PO || ted < mys || $(':focus-visible', el)) return;
     meni = true; try { await dal(); } finally { meni = false; ubehlo = 0; ukazatel?.style.setProperty('--p', 0); }
-  }, 100);
+  }, 200);
   return znovu;
 }
 function stridej() {
   const v = $('#vystaveno'); if (!v) return;
   const ovladani = $('.stridani', v.parentElement); let cislo = 0;
-  const obrazky = i => Promise.all(vSade(i).map(r => { const o = new Image(); o.src = `regal/${r.slug}.webp`; return o.decode().catch(() => {}); }));
+  const obrazky = i => Promise.all(vSade(i).map(r => { const o = new Image(); o.src = `regal/${r.slug}.${format}`; return o.decode().catch(() => {}); }));
   ovladani.innerHTML = tlBeh() + Array.from({ length: sad() }, (_, i) => `<button type="button" data-sada="${i}" aria-label="${t`Zboží na regálu, sada ${i + 1} z ${sad()}`}" aria-pressed="${i === sada}"><i></i></button>`).join('');
   ovladani.hidden = sad() < 2; if (ovladani.hidden) return;
   // Čekání na fotky i na pohyb má strop, ať střídání nikdy neuvázne
@@ -177,7 +195,7 @@ function prehled() {
     if (!vyloha || !$('#odd')) return;
     const x = $('.regal').scrollLeft; $('#vystaveno').innerHTML = regal(vSade(sada)); $('.regal').scrollLeft = x;
     $('#odd').hidden = !vyloha.oddeleni.length; $('#obl').hidden = !vyloha.oblibene.length;
-    $('#odd .oddeleni').innerHTML = vyloha.oddeleni.map(o => { const d = ODDELENI.find(x => x.id === o.id); return `<a href="#k-${o.id}" style="--t:${d.ton}"><b>${t(d.nazev)}</b><small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small><img src="oddeleni/${o.id}.webp" alt="" loading="lazy"></a>`; }).join('');
+    $('#odd .oddeleni').innerHTML = vyloha.oddeleni.map(o => { const d = ODDELENI.find(x => x.id === o.id); return `<a href="#k-${o.id}" style="--t:${d.ton}"><b>${t(d.nazev)}</b><small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small><img src="oddeleni/${o.id}.${format}" alt="" loading="lazy"></a>`; }).join('');
     if (vyloha.oblibene.length) stridejMriz($('#obl .mriz'), vyloha.oblibene, $('#obl .beh'));
     $('#slev').hidden = !(vyloha.slevy?.length > 2); $('#slev .mriz').innerHTML = (vyloha.slevy ?? []).map(kartaVyrobku).join(''); samo($('#slev .posuv'), napojRadu($('#slev .rada')), $('#slev .beh'));
     $('#kolik').textContent = kolikZbozi(); kresliRady($('#rady'));
@@ -185,7 +203,7 @@ function prehled() {
   };
   const ned = nedavne(); $('#nedavne').hidden = !ned.length; $('#nedavne .mriz').innerHTML = ned.map(kartaVyrobku).join(''); napojRadu($('#nedavne .rada')); dohledejObrazky(app); dohledejCeny();
   if (vyloha) kresliVylohu();
-  if (!vyloha || vylohaCas < Date.now() - 10 * 60e3) (predemVitrina ?? api('GET', 'vitrina')).catch(() => api('GET', 'vitrina')).finally(() => { predemVitrina = null; }).then(v => { vyloha = v; vylohaCas = Date.now(); kresliVylohu(); }).catch(() => {});
+  if (!vyloha || vylohaCas < Date.now() - 10 * 60e3) novaVyloha().catch(() => novaVyloha()).then(jina => { if (jina || !$('#odd')?.querySelector('a')) kresliVylohu(); }).catch(() => {});
 }
 const kolikZbozi = () => { const n = vyloha?.oddeleni.reduce((s, o) => s + o.pocet, 0); return n ? t`Na výběr je ${n.toLocaleString(misto())} výrobků.` : ''; };
 /** Pod oddělením je z každého řada zboží. Načte se, až když se k ní člověk blíží. */
@@ -196,7 +214,7 @@ function kresliRady(box) {
   const napln = (s, l) => { $('.posuv', s).innerHTML = l.map(kartaVyrobku).join(''); napojRadu($('.rada', s)); dohledejObrazky(s); dohledejCeny(); };
   const pozor = new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) {
     const s = x.target, id = s.dataset.odd; pozor.unobserve(s);
-    api('POST', 'oddeleni', { id }).then(r => { radyOdd.set(id, { l: r.vysledky.slice(0, 16), cas: Date.now() }); if (s.isConnected) napln(s, radyOdd.get(id).l); }, () => s.remove());
+    api('POST', 'oddeleni', { id, strucne: true }).then(r => { radyOdd.set(id, { l: r.vysledky.slice(0, 16), cas: Date.now() }); if (s.isConnected) napln(s, radyOdd.get(id).l); }, () => s.remove());
   } }, { rootMargin: '700px 0px' });
   for (const s of box.children) { const z = radyOdd.get(s.dataset.odd); if (z?.cas > Date.now() - 10 * 60e3) napln(s, z.l); else { $('.posuv', s).innerHTML = KOSTRY; pozor.observe(s); } }
 }
@@ -222,9 +240,10 @@ function napojHledani() {
   };
   napojNapovedu();
 }
-// Našeptávač: návrhy hned při psaní, šipkami i myší
+// Našeptávač: návrhy hned při psaní, šipkami i myší. Co už jednou přišlo, na to se podruhé neptáme.
+const navrhy = new Map();
 function napojNapovedu() {
-  const pole = $('#odkaz'), box = $('#napoveda'); let cas, k = 0, ix = -1, e_ = false;
+  const pole = $('#odkaz'), box = $('#napoveda'); let cas, casVypisu, k = 0, ix = -1, e_ = false;
   const zavri = () => { box.hidden = true; ix = -1; k++; clearTimeout(cas); pole.setAttribute('aria-expanded', 'false'); pole.removeAttribute('aria-activedescendant'); };
   const oznac = i => { const l = [...box.children]; ix = (i + l.length + 1) % (l.length + 1); l.forEach((a, n) => a.setAttribute('aria-selected', n === ix)); if (l[ix]) { pole.setAttribute('aria-activedescendant', l[ix].id); l[ix].scrollIntoView({ block: 'nearest' }); } else pole.removeAttribute('aria-activedescendant'); };
   const zvyrazni = n => { const sl = pole.value.trim().split(/\s+/).filter(Boolean).map(w => bezDiakritiky(w)); const b = bezDiakritiky(n); if (b.length !== n.length) return esc(n); const zn = [...n].map(() => false); for (const w of sl) { const i = b.search(new RegExp(`(^|[^a-z0-9])${w.replace(/[^a-z0-9]/g, '\\$&')}`)); if (i >= 0) { const z = b.indexOf(w, i); for (let j = z; j < z + w.length; j++) zn[j] = true; } } let o = '', v = false; [...n].forEach((c, i) => { if (zn[i] !== v) { o += zn[i] ? '<b>' : '</b>'; v = zn[i]; } o += esc(c); }); return o + (v ? '</b>' : ''); };
@@ -233,8 +252,11 @@ function napojNapovedu() {
     if (!cele) { posledni(); return; }
     const { q, filtr } = zDotazu(cele);
     if (q.length < 2 || /^(https?:|www\.)/i.test(q)) { zavri(); return; }
-    let r; try { r = await api('POST', 'naseptavac', { dotaz: naCesky(q), filtr }); } catch { return; }
+    const cesky = naCesky(q), kl = JSON.stringify([cesky, filtr]);
+    let r = navrhy.get(kl); if (!r) { try { r = await api('POST', 'naseptavac', { dotaz: cesky, filtr }); } catch { return; } if (!r.neuplne) navrhy.set(kl, r); if (navrhy.size > 60) navrhy.delete(navrhy.keys().next().value); }
     if (ja_ !== k || document.activeElement !== pole) return;
+    // Kdo přestal psát, nejspíš zmáčkne Enter
+    clearTimeout(casVypisu); if (!UKAZKA) casVypisu = setTimeout(() => { if (ja_ === k) vypisDopredu('hledani', cesky, zAdresy(adresaHledani(q, filtr).split('?')[1]).filtr); }, 180);
     const l = [...r.kategorie.map(x => `<a role="option" href="#k-${x.oddeleni}${esc(doAdresy({ ...PRAZDNY, ...filtr, kategorie: [x.nazev] }))}">${ikona('lupa')}<span>${zvyrazni(tKategorie(x.nazev))}<small>${t`kategorie`}</small></span></a>`), ...r.vysledky.map(v => { karty.set(klicKarty(v), v); return `<a role="option" href="#v-${klicKarty(v)}">${v.obrazek ? obr(v.obrazek) : '<i></i>'}<span>${zvyrazni(v.nazev)}${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}</span>${v.od ? `<em>${kc(v.od)}</em>` : ''}</a>`; }), ...(r.celkem > r.vysledky.length ? [`<a role="option" class="vse" href="${esc(adresaHledani(q, filtr))}" data-hledat="${esc(cele)}">${ikona('dal')}<span>${t`Zobrazit všechny výsledky`}</span><em>${r.celkem.toLocaleString(misto())}</em></a>`] : [])];
     vypln(l);
   };
@@ -244,7 +266,7 @@ function napojNapovedu() {
     box.innerHTML = l.join(''); [...box.children].forEach((a, i) => { a.id = 'nv-' + i; a.tabIndex = -1; });
     ix = -1; box.hidden = !l.length; pole.setAttribute('aria-expanded', String(!!l.length)); dohledejObrazky(box);
   };
-  pole.addEventListener('input', () => { clearTimeout(cas); cas = setTimeout(ukazNavrhy, UKAZKA ? 40 : 130); });
+  pole.addEventListener('input', () => { clearTimeout(cas); cas = setTimeout(ukazNavrhy, UKAZKA ? 40 : 70); });
   pole.addEventListener('focus', () => { if (UKAZKA) api('GET', 'priprav').catch(() => {}); const q = pole.value.trim(); if (!q ? e_ : q.length > 1 && kdeJsme() !== '#hledat') ukazNavrhy(); });
   // Stránka, která políčko sama vybere, historii nerozbaluje; klepnutí ano
   pole.addEventListener('pointerdown', () => { e_ = true; if (document.activeElement === pole && !pole.value.trim() && box.hidden) posledni(); });
@@ -310,7 +332,7 @@ const hvezdy = v => v.hod ? `<small class="hv">${ikona('hvezda')}${pct(v.hod)}</
 const zmenaCeny = v => v.zmena ? `<small class="zm ${v.zmena < 0 ? 'dolu' : 'nahoru'}" title="${t`Proti ceně, kterou jsme tu ukazovali předtím`}"><span class="skryte">${v.zmena < 0 ? t('Zlevnilo o') : t('Zdražilo o')}</span>${kc(Math.abs(v.zmena))}</small>` : '';
 const cenaKarty = v => v.od ? `<span class="radek"><span class="cena">${v.odhad ? `<small>${t`asi`} </small>` : ''}${cena(v.od)}</span>${zmenaCeny(v)}${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}${hvezdy(v)}</span>` : `<small class="ceka">${v.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Klepnutím zjistíte ceny')}</small>`;
 const nabizenych = l => l.some(v => v.obchodu > 0) ? l.filter(v => v.obchodu !== 0) : l;
-const cenaRegalu = r => r.od ? `<span class="cena">${r.presne ? '' : `<small>${t`od`} </small>`}${cena(r.od)}</span>` : `<small>${r.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Porovnat ceny')}</small>`;
+const cenaRegalu = r => r.od ? `<span class="cena">${r.odhad ? `<small>${t`asi`} </small>` : r.presne ? '' : `<small>${t`od`} </small>`}${cena(r.od)}</span>` : `<small>${r.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Porovnat ceny')}</small>`;
 // Ceny zboží, které je zrovna vidět, zjistíme samy a po dvou hodinách je znovu ověříme. Nejvýš tři najednou, ať má prohlížeč volnou cestu pro kliknutí.
 const CERSTVA = 2 * 36e5, viditelne = new Set(); let ptaSe = 0, klidDo = 0;
 const zaElementem = el => el.classList.contains('kus') ? zbozi().find(r => klicKarty(r) === el.dataset.k) : karty.get(el.dataset.k);
@@ -563,7 +585,7 @@ async function hledani() {
   const hlava = `<div class="pas hlava"><h1>${t`Výsledky pro „${esc(q)}“`}</h1><p id="stav" hidden></p></div>`;
   await katalog({ zaklad: '#hledat', q, hlava,
     nacti: async (filtr, razeni, od) => {
-      let r = await api('POST', 'hledani', { dotaz: cesky, filtr, razeni, od });
+      let r = await (vezmiVypis('hledani', cesky, filtr, razeni, od) ?? api('POST', 'hledani', { dotaz: cesky, filtr, razeni, od }));
       // Překlad dotazu nemusí sedět na název výrobku, pak hledáme přesně to, co člověk napsal
       if (!od && cesky !== q && (!r.vse || r.ukazka?.priblizne || r.ukazka?.opraveno)) { const p = await api('POST', 'hledani', { dotaz: q, filtr, razeni }); if (p.vse && !(p.ukazka?.priblizne && r.vse)) { r = p; cesky = q; } }
       return { ...r, cesky };
@@ -598,8 +620,8 @@ async function oddeleni(id) {
   const d = ODDELENI.find(o => o.id === id);
   if (!d) { location.hash = 'prehled'; return; }
   await katalog({ zaklad: '#k-' + id,
-    hlava: `<div class="pruh" style="--t:${d.ton}"><div class="pas"><div><nav class="drobky" aria-label="${t`Cesta`}"><a href="#prehled">${t`Domů`}</a><span>${ikona('dal')}${t`Oddělení`}</span></nav><h1>${t(d.nazev)}</h1></div><img src="oddeleni/${id}.webp" alt=""></div></div>`,
-    nacti: (filtr, razeni, od) => api('POST', 'oddeleni', { id, filtr, razeni, od }) });
+    hlava: `<div class="pruh" style="--t:${d.ton}"><div class="pas"><div><nav class="drobky" aria-label="${t`Cesta`}"><a href="#prehled">${t`Domů`}</a><span>${ikona('dal')}${t`Oddělení`}</span></nav><h1>${t(d.nazev)}</h1></div><img src="oddeleni/${id}.${format}" alt=""></div></div>`,
+    nacti: (filtr, razeni, od) => vezmiVypis('oddeleni', id, filtr, razeni, od) ?? api('POST', 'oddeleni', { id, filtr, razeni, od }) });
 }
 
 /** Přehled všech kategorií. Dlouhá oddělení ukážou jen největší, zbytek se rozbalí nebo najde. */
@@ -616,7 +638,7 @@ async function kategorie() {
   const kresli = () => {
     const h = bezDiakritiky(pole.value.trim()), vidim = l.map(o => ({ ...o, v: h ? o.k.filter(x => x.hl.includes(h)) : o.k })).filter(o => o.v.length), n = vidim.reduce((s, o) => s + o.v.length, 0);
     $('#vk-kolik').textContent = h ? sklon(n, 'kategorie', 'kategorie', 'kategorií') : t`${sklon(celkem, 'kategorie', 'kategorie', 'kategorií')} v ${l.length} odděleních`;
-    $('#vk').innerHTML = vidim.map(o => { const vse = h || otevrene.has(o.id) || o.v.length <= KOLIK + 3; return `<section style="--t:${o.d.ton}"><h2><a href="#k-${o.id}"><img src="oddeleni/${o.id}.webp" alt="" loading="lazy">${t(o.d.nazev)}<small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small></a></h2><ul>${(vse ? o.v : o.v.slice(0, KOLIK)).map(x => `<li><a href="#k-${o.id}${esc(doAdresy({ ...PRAZDNY, kategorie: [x.nazev] }))}">${esc(x.jmeno)}<small>${x.pocet.toLocaleString(misto())}</small></a></li>`).join('')}</ul>${vse ? '' : `<button type="button" class="odkaz" data-vic="${o.id}">${t`Zobrazit dalších ${o.v.length - KOLIK}`}</button>`}</section>`; }).join('') || `<p class="prazdno">${t`Takovou kategorii tu nemáme.`}</p>`;
+    $('#vk').innerHTML = vidim.map(o => { const vse = h || otevrene.has(o.id) || o.v.length <= KOLIK + 3; return `<section style="--t:${o.d.ton}"><h2><a href="#k-${o.id}"><img src="oddeleni/${o.id}.${format}" alt="" loading="lazy">${t(o.d.nazev)}<small>${sklon(o.pocet, 'výrobek', 'výrobky', 'výrobků')}</small></a></h2><ul>${(vse ? o.v : o.v.slice(0, KOLIK)).map(x => `<li><a href="#k-${o.id}${esc(doAdresy({ ...PRAZDNY, kategorie: [x.nazev] }))}">${esc(x.jmeno)}<small>${x.pocet.toLocaleString(misto())}</small></a></li>`).join('')}</ul>${vse ? '' : `<button type="button" class="odkaz" data-vic="${o.id}">${t`Zobrazit dalších ${o.v.length - KOLIK}`}</button>`}</section>`; }).join('') || `<p class="prazdno">${t`Takovou kategorii tu nemáme.`}</p>`;
   };
   pole.addEventListener('input', kresli); $('#vk').addEventListener('click', e => { const b = e.target.closest('[data-vic]'); if (!b) return; const s = b.closest('section'); otevrene.add(b.dataset.vic); const i = [...$('#vk').children].indexOf(s); kresli(); $('#vk').children[i].querySelectorAll('li a')[KOLIK]?.focus({ preventScroll: true }); });
   kresli();
@@ -1072,7 +1094,7 @@ const stranka = async (f, nazev) => {
   }
 };
 async function ukaz() {
-  if (!ja) { const k = cekaKod(); return k ? zadejKod(k) : vstup(false); }
+  if (!ja) { zahodDomu(); const k = cekaKod(); return k ? zadejKod(k) : vstup(false); }
   const h = location.hash.slice(1), m = /^w-(\d+)$/.exec(h);
   // Zpět v historii vrací i místo na stránce, nová stránka začíná nahoře
   const zname = history.state?.krok, kam = zname ? pozice.get(zname) ?? 0 : 0;
@@ -1096,21 +1118,30 @@ async function overHlidane() {
   try { const n = await api('POST', 'hlidky/obnov'); if (v !== verze || !ja) return; hlidky = n; if (stavHlidek() !== pred && naPrehledu()) { ja = await api('GET', 'ja'); ukaz(); } } catch { /* zkusíme příště */ }
 }
 async function start() {
-  if (!UKAZKA && /^#?(prehled)?$/.test(location.hash)) { predemVitrina = api('GET', 'vitrina'); predemVitrina.catch(() => {}); }
-  try { await nacti(); } catch (e) {
-    if (e.kod === 401) { const k = cekaKod(); if (k) zadejKod(k); else vstup(); return; }
+  // Co stránka ukazovala minule, je na obrazovce hned; na server se mezitím ptáme na to dnešní
+  const d = UKAZKA || ja ? null : minule(), nova = nacti(); nova.catch(() => {});
+  if (!UKAZKA) novaVyloha().catch(() => {});
+  if (d) { ({ ja, hlidky, vyloha } = d); vylohaCas = 0; ukaz(); }
+  const pred = d && stavHlidek(), zprav = d?.ja.neprectene;
+  try { await nova; } catch (e) {
+    if (e.kod === 401) { ja = null; hlidky = []; vyloha = null; zahodDomu(); const k = cekaKod(); if (k) zadejKod(k); else vstup(!d); return; }
+    if (d) { rekni(preloz(e.message), true); return; }
     app.innerHTML = `<div class="zluty cely"><div class="pas"><h1>HlídačCen</h1><p>${esc(e.message)}</p><button id="znovu">${t`Zkusit znovu`}</button></div></div>`; $('#znovu').onclick = start; return;
   }
-  await ukaz(); nabidniPohyb(); overHlidane();
+  // Uložená kopie stránky je z minulé verze: jednou ji hned vyměníme za novou
+  if (zastarala?.()) { obnovStranku(); return; }
+  if (!d) await ukaz(); else if ((stavHlidek() !== pred || ja.neprectene !== zprav) && naPrehledu()) ukaz();
+  ulozDomu(); nabidniPohyb(); overHlidane();
   const p = new URLSearchParams(location.search), sdileno = /https?:\/\/\S+/.exec(p.get('sdileno_url') || p.get('sdileno_text') || '')?.[0];
   if (sdileno) { history.replaceState(null, '', location.pathname); otevri({ url: sdileno }); }
 }
+addEventListener('pagehide', () => ulozDomu());
 const pozice = new Map(), klidne = { get matches() { return document.documentElement.dataset.pohyb === 'ne'; } };
 let krok = 0;
 try { history.scrollRestoration = 'manual'; } catch { /* nic */ }
 addEventListener('scroll', () => { if (krok) pozice.set(krok, scrollY); }, { passive: true });
 addEventListener('hashchange', e => {
-  if (zastarala?.()) { location.reload(); return; }
+  if (zastarala?.()) { obnovStranku(); return; }
   odkud = new URL(e.oldURL).hash; krok = 0;
   if (document.startViewTransition && !klidne.matches && !document.hidden) { const p = prechod = document.startViewTransition(() => { ukaz(); }); for (const s of [p.ready, p.finished, p.updateCallbackDone]) s.catch(() => {}); } else ukaz();
 });
@@ -1122,6 +1153,18 @@ addEventListener('click', e => {
   const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('a,button,summary,label,input,select');
   if (c?.matches('input,select')) c.focus(); else c?.click();
 });
+// Oddělení načítáme už při najetí nebo dotyku a hledání po chvilce psaní, takže po kliknutí nebo Enteru bývá hotovo
+const vypisPredem = new Map();
+const klicVypisu = (cesta, co, filtr, razeni) => JSON.stringify([cesta, co, filtr, RAZENI[razeni] ? razeni : 'vhodnost']);
+function vypisDopredu(cesta, co, filtr, razeni) {
+  const k = klicVypisu(cesta, co, filtr, razeni), x = vypisPredem.get(k); if (UKAZKA || !ja || x && Date.now() - x.cas < 45e3) return;
+  const n = { cas: Date.now(), p: api('POST', cesta, { ...(cesta === 'oddeleni' ? { id: co } : { dotaz: co }), filtr, razeni, predem: true }) };
+  n.p.catch(() => { if (vypisPredem.get(k) === n) vypisPredem.delete(k); });
+  vypisPredem.delete(k); vypisPredem.set(k, n); if (vypisPredem.size > 8) vypisPredem.delete(vypisPredem.keys().next().value);
+}
+/** První strana výsledků, jestli už je na cestě. Podruhé ji nevydáme, další dotaz má dostat čerstvou. */
+function vezmiVypis(cesta, co, filtr, razeni, od) { const k = klicVypisu(cesta, co, filtr, razeni), x = od ? null : vypisPredem.get(k); if (!x || Date.now() - x.cas > 60e3) return null; vypisPredem.delete(k); return x.p; }
+const oddDopredu = a => { const [id, cast] = a.getAttribute('href').slice(3).split('?'), z = zAdresy(cast ?? ''); if (!vypisy.has(a.hash)) vypisDopredu('oddeleni', id, z.filtr, z.razeni); };
 // Výrobek začneme načítat už při stisku, ne až po puštění prstu
 const predem = new Map(), PAMATUJ = 5 * 6e4; let casPredem, prepnuto = false;
 const klicP = (slug, varianta) => `${slug}/${varianta ?? ''}`, platiP = x => x && Date.now() - x.cas < PAMATUJ;
@@ -1161,20 +1204,22 @@ function pripravVarianty(box, cilZ, ted) {
   else if (window.IntersectionObserver) (hlidacVariant = new IntersectionObserver(l => { clearTimeout(pocka); if (l.at(-1).isIntersecting) pocka = setTimeout(() => { hlidacVariant.disconnect(); dalsi(); }, 1200); }, { threshold: .4 })).observe(box);
 }
 document.addEventListener('pointerdown', e => {
+  const o = e.target.closest?.('a[href^="#k-"]'); if (o && ja && !(e.button > 0)) { clearTimeout(casPredem); casPredem = setTimeout(() => oddDopredu(o), e.pointerType === 'mouse' ? 0 : 50); return; }
   const a = e.target.closest?.('a[href^="#v-"]'); if (!a || !ja || e.button > 0) return;
   // Při posouvání prstem přijde hned pointercancel, to nic nestahujeme
   clearTimeout(casPredem); casPredem = setTimeout(() => priprav(a), e.pointerType === 'mouse' ? 0 : 70);
 }, { passive: true });
 document.addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse' || !ja) return;
-  const a = e.target.closest?.('a[href^="#v-"]'); if (a && a.contains(e.relatedTarget)) return;
-  clearTimeout(casPredem); if (a) casPredem = setTimeout(() => priprav(a), 130);
+  const a = e.target.closest?.('a[href^="#v-"],a[href^="#k-"]'); if (a && a.contains(e.relatedTarget)) return;
+  clearTimeout(casPredem); if (a) casPredem = a.hash.startsWith('#k-') ? setTimeout(() => oddDopredu(a), 60) : setTimeout(() => priprav(a), 110);
 }, { passive: true });
 document.addEventListener('pointercancel', () => clearTimeout(casPredem), { passive: true });
 // Velká fotka je tady: schováme pod ní malý náhled
 document.addEventListener('load', e => { if (e.target.classList?.contains('hlavni-f')) e.target.closest('.fotka').classList.replace('ceka', 'hotova'); }, true);
 // Fotku, kterou se nepodaří načíst, schováme
 document.addEventListener('error', e => { if (e.target.tagName !== 'IMG') return;
+  const cesta = e.target.getAttribute('src'); if (/^(regal|oddeleni)\/.*\.avif$/.test(cesta)) { format = 'webp'; e.target.src = cesta.replace(/avif$/, 'webp'); return; }
   const g = e.target.closest('.galerie'), f = e.target.closest('.fotka');
   if (e.target.closest('.nahled')) { e.target.closest('.nahled').remove(); return; }
   const lg = e.target.closest('.logo'); if (lg) { lg.nextElementSibling.hidden = false; lg.remove(); return; }
@@ -1182,7 +1227,8 @@ document.addEventListener('error', e => { if (e.target.tagName !== 'IMG') return
   if (f) e.target.outerHTML = `<span class="slovo">${f.dataset.n?.split(/[\s,]+/)[0].slice(0, 12) ?? ''}</span>`; else e.target.remove(); }, true);
 // Po návratu do aplikace načteme čerstvé ceny, ale nepřepíšeme rozepsaný formulář
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || !ja || UKAZKA) return;
+  if (document.hidden) { ulozDomu(); return; }
+  if (!ja || UKAZKA) return;
   dalsiCena();
   const v = ++verze, pred = stavHlidek(), neprectene = ja.neprectene;
   try { await nacti(); } catch { return; }
@@ -1221,7 +1267,7 @@ const vynor = window.IntersectionObserver && new IntersectionObserver(l => {
     if (!isIntersecting) continue;
     vynor.unobserve(el); if (klidne.matches || !el.isConnected) continue;
     const ted = performance.now(); vlna = ted - casVlny > 90 ? 0 : vlna + 1; casVlny = ted;
-    el.animate(pohyb(el), { duration: el.matches('.sl i,.merka i') ? 450 : 380, delay: Math.min(vlna, 14) * 32, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    el.animate(pohyb(el), { duration: el.matches('.sl i,.merka i') ? 400 : 260, delay: Math.min(vlna, 10) * 14, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
   }
 });
 if (vynor) new MutationObserver(zmeny => {

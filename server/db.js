@@ -6,7 +6,7 @@ export const DATA = process.env.DATA_DIR || path.join(import.meta.dirname, '..',
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 export const db = new DatabaseSync(path.join(DATA, 'hlidac.db'));
 db.exec(`
-PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32000; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS uzivatele(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, heslo TEXT NOT NULL, mail INTEGER NOT NULL DEFAULT 1, vytvoren INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS relace(token TEXT PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, plati INTEGER NOT NULL);
 -- Položka je sdílená: stejný odkaz se stahuje jednou pro všechny. Ručně zapisované a kotvené jsou soukromé (klic obsahuje uživatele).

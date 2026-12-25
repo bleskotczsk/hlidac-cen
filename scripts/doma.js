@@ -1,6 +1,7 @@
 // Spuštění na domácím počítači dvojklikem: doinstaluje, co chybí, načte nastaveni.txt a otevře prohlížeč.
 // S parametrem „nastaveni“ jen otevře soubor s nastavením, s parametrem „verejne“ aplikaci navíc zveřejní na internetu (tunel.js).
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -25,6 +26,7 @@ const vyplnene = f => { try { return /^[ \t]*(POSTA_HESLO|SMTP_URL|BREVO_KLIC)[ 
 
 /** Dřív byly účet a nastavení ve složce aplikace. Najdeme je v okolních složkách a zkopírujeme, původní soubory zůstanou. */
 async function prevezmi() {
+  if (fs.existsSync(NASTAVENI) && fs.existsSync(DB)) return; // není co hledat, a procházet složky na OneDrivu umí trvat
   const slozky = new Set([KOREN]), pridej = (misto, i = 0) => {
     let l = []; try { l = fs.readdirSync(misto, { withFileTypes: true }); } catch { /* nejde číst */ }
     for (const x of l) if (x.isDirectory()) { const s = path.join(misto, x.name); if (fs.existsSync(path.join(s, 'server', 'katalog.js'))) slozky.add(s); else if (!i && /hl[ií]da[cč]/i.test(x.name)) pridej(s, 1); }
@@ -65,7 +67,13 @@ if (process.argv[2] === 'nastaveni') {
 }
 
 const otevri = url => pust(...WIN ? ['cmd', ['/c', 'start', '', url]] : [MAC ? 'open' : 'xdg-open', [url]]);
-const kdoBezi = port => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) }).then(async r => (await r.text()).includes('HlídačCen') ? 'my' : 'jiny', e => e.cause?.code === 'ECONNREFUSED' || e.cause?.errors?.every(x => x.code === 'ECONNREFUSED') ? null : 'jiny');
+/** Volný port poznáme tak, že si ho zkusíme vzít. Ptát se na něj přes síť trvá ve Windows kolem dvou vteřin. */
+const zkusPort = (port, host) => new Promise(ok => { const s = net.createServer(); s.once('error', e => ok(/^(EADDRINUSE|EACCES)$/.test(e.code) ? e.code : null)); s.listen({ port, host, exclusive: true }, () => s.close(() => ok(null))); });
+async function kdoBezi(port) {
+  let duvod = null; for (const h of ['::', '0.0.0.0', '127.0.0.1', '::1']) if ((duvod = await zkusPort(port, h))) break;
+  return !duvod ? null : duvod === 'EACCES' ? 'jiny' : kdoOdpovida(port); // EACCES: port má vyhrazený systém
+}
+const kdoOdpovida = port => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) }).then(async r => (await r.text()).includes('HlídačCen') ? 'my' : 'jiny', e => e.cause?.code === 'ECONNREFUSED' || e.cause?.errors?.every(x => x.code === 'ECONNREFUSED') ? null : 'jiny');
 const cislo = s => Number(/'hc-(\d+)'/.exec(s)?.[1] ?? 0), VERZE = cislo(fs.readFileSync('public/sw.js', 'utf8'));
 let port = Number(process.env.PORT || 3000);
 const jeVerejna = () => fetch(`http://localhost:${port}/api/adresa`, { signal: AbortSignal.timeout(3000) }).then(r => r.json()).then(r => r.verejna ?? null, () => null);
@@ -94,6 +102,7 @@ for (const r of fs.readFileSync(NASTAVENI, 'utf8').replace(/^\uFEFF/, '').split(
 }
 const NAST_KLIK = MAC ? 'Nastaveni-Mac.command' : 'Nastaveni-Windows.bat';
 const { POSTA_EMAIL: mail, POSTA_HESLO: heslo } = process.env, POSTY = { 'gmail.com': 'smtp.gmail.com', 'googlemail.com': 'smtp.gmail.com', 'seznam.cz': 'smtp.seznam.cz', 'email.cz': 'smtp.seznam.cz', 'post.cz': 'smtp.seznam.cz' };
+let posta = null;
 if (mail && heslo && !process.env.SMTP_URL && !process.env.BREVO_KLIC) {
   const smtp = POSTY[mail.split('@')[1]?.toLowerCase()];
   if (!smtp) console.log(`Pro adresu ${mail} neznám poštovní server. E-maily fungují s Gmailem a Seznamem, jinak vyplňte SMTP_URL.`);
@@ -102,9 +111,9 @@ if (mail && heslo && !process.env.SMTP_URL && !process.env.BREVO_KLIC) {
     process.env.SMTP_URL = process.env.POSTA_SMTP ?? `smtps://${encodeURIComponent(mail)}:${encodeURIComponent(smtp.endsWith('gmail.com') ? heslo.replace(/\s/g, '') : heslo)}@${smtp}`;
     process.env.MAIL_OD ??= `HlídačCen <${mail}>`;
     const { default: nodemailer } = await import('nodemailer');
+    // Na odpověď pošty spuštění nečeká, výsledek dopíšeme pod hlášku, že aplikace běží
     const t = nodemailer.createTransport(process.env.SMTP_URL, { connectionTimeout: 1e4 });
-    await t.verify().then(() => console.log(`E-maily se posílají z ${mail}.`), e => console.log(`\nPOZOR: Do schránky ${mail} se nepodařilo přihlásit (${e.message}).\nBez toho nepřijde kód a nepřihlásíte se. Opravte POSTA_HESLO (dvojklik na ${NAST_KLIK}), nebo ho nechte prázdné.\n`));
-    t.close();
+    posta = t.verify().then(() => () => console.log(`E-maily se posílají z ${mail}.`), e => () => console.log(`\nPOZOR: Do schránky ${mail} se nepodařilo přihlásit (${e.message}).\nBez toho nepřijde kód a nepřihlásíte se. Opravte POSTA_HESLO (dvojklik na ${NAST_KLIK}), nebo ho nechte prázdné.\n`)).finally(() => t.close());
   }
 }
 
@@ -119,9 +128,9 @@ process.env.VEREJNA_URL = VEREJNE ? token ? vlastni : domaci : vlastni && !token
 if (!process.env.SMTP_URL && !process.env.BREVO_KLIC) console.log(`E-maily jsou vypnuté, k přihlášení stačí heslo a obnova hesla nefunguje. Zapnete je dvojklikem na ${NAST_KLIK}.`);
 console.log('Připravuji zboží, při prvním spuštění nové verze to chvilku trvá…');
 const { kolikZbozi, nastavAdresu, overAdresu } = await import('../server/index.js');
-for (let i = 0; i < 40 && await kdoBezi(port) !== 'my'; i++) await new Promise(r => setTimeout(r, 250));
+for (let i = 0; i < 40 && await kdoOdpovida(port) !== 'my'; i++) await new Promise(r => setTimeout(r, 250));
 console.log(`\nHlídačCen běží, verze ${VERZE}, na výběr je ${kolikZbozi().toLocaleString('cs')} výrobků.\nToto okno nechte otevřené, zavřením aplikaci vypnete.\n\n  Na tomto počítači:         http://localhost:${port}${wifi ? `\n  V telefonu na stejné Wi-Fi: http://${wifi}:${port}` : ''}\n`);
-otevri(`http://localhost:${port}`);
+otevri(`http://localhost:${port}`); posta?.then(rekni => rekni());
 
 if (VEREJNE) {
   const mailJde = !!(process.env.SMTP_URL || process.env.BREVO_KLIC), zavrena = process.env.REGISTRACE === 'vypnuta';
