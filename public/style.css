@@ -19,7 +19,7 @@ section.pas,.obchody{scroll-margin-top:20px}
 /* ovládání */
 button,input,select{font:inherit;min-height:48px;border-radius:12px}
 button,.kup,.tl{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--ink);color:var(--bg);border:0;padding:10px 20px;font-weight:650;cursor:pointer;text-decoration:none;min-height:48px;border-radius:12px;text-align:center}
-button:disabled{opacity:.55;cursor:wait}button .ik,.kup .ik,.tl .ik{width:20px;height:20px}
+button:disabled{opacity:.55;cursor:wait}button .ik,.kup .ik,.tl .ik{width:20px;height:20px}main>p>.tl{margin-top:14px}
 @media(hover:hover),(any-hover:hover) and (min-width:1000px){button:hover,.kup:hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}}
 input,select{width:100%;background:var(--karta);color:var(--ink);border:1.5px solid var(--tis);padding:10px 14px;font-size:16px}
 label{display:block;font-weight:600;font-size:15px;margin:16px 0 6px}
