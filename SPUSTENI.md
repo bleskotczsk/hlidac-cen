@@ -49,7 +49,7 @@ Než adresu dáte ostatním, přečtěte si [Než aplikaci otevřete ostatním](
 
 ## Na serveru
 
-Jednodušší a zdarma je [Cloudflare](CLOUDFLARE.md). Kdo chce klasický server, může použít **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
+Jednodušší a zdarma je [Cloudflare](CLOUDFLARE.md). Kdo chce klasický server, může použít **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 230 MB paměti a 60 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
 
 Popisky tlačítek na Railway se mohou časem trochu lišit.
 

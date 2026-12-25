@@ -180,7 +180,7 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 
 ## Výchozí katalog `server/zaklad.json.br`
 
-834 445 výrobků v 3 458 kategoriích, sebraných 24. až 26. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 12 sekund a databáze má pak asi 245 MB. Server si vezme 350 až 600 MB paměti, takže na nejmenší servery zdarma (512 MB) se už nevejde.
+834 445 výrobků v 3 458 kategoriích, sebraných 24. až 26. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 12 sekund a databáze má pak asi 60 MB. Server si při prvním spuštění vezme krátce až 650 MB paměti, potom asi 170 až 230 MB.
 
 **Tvar souboru**
 - Je to JSON zabalený metodou brotli (rozbalený má 105 MB, zabalený 29 MB). Rozbalíte ho v Node: `zlib.brotliDecompressSync(fs.readFileSync('server/zaklad.json.br'))`.
