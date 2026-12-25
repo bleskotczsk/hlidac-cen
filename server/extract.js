@@ -101,7 +101,7 @@ function najdiCenu(html, kotva) {
   };
   let nazev = meta('og:title') ?? odent(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '');
   nazev = nazev.replace(/\s+/g, ' ').trim().slice(0, 160);
-  const vysl = (r, zpusob) => ({ nazev, mena: 'CZK', puvodni: null, sklad: null, ...r, mena: (r.mena || 'CZK').toUpperCase(), zpusob });
+  const vysl = (r, zpusob) => ({ nazev, puvodni: null, sklad: null, ...r, mena: (r.mena || 'CZK').toUpperCase(), zpusob });
 
   if (kotva) {
     const text = naText(html);
