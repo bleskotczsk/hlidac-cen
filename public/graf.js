@@ -5,7 +5,7 @@ const el = (rodic, tag, at, txt) => { const e = document.createElementNS(NS, tag
 const den = t => new Date(t).toLocaleDateString(misto(), { day: 'numeric', month: 'numeric' });
 
 /** Schodový graf: cena platí až do další změny. „extremy“ označí nejnižší a nejvyšší cenu, prvních „poMesicich“ bodů jsou celé měsíce. */
-export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil = null, extremy = false, poMesicich = 0, doKdy = 0 }) {
+export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil = null, extremy = false, poMesicich = 0, doKdy = 0, animuj = true }) {
   const kresli = () => {
     const W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
@@ -73,7 +73,7 @@ export function graf(box, h, { mena, dni = 90, zaklad = null, maly = false, cil 
   };
   const ro = new ResizeObserver(kresli); ro.observe(box);
   // Čára se nakreslí, až když je graf vidět, a jen jednou
-  if (!maly && window.IntersectionObserver) { const io = new IntersectionObserver(l => { if (!l.at(-1).isIntersecting) return; io.disconnect(); box.classList.add('kresli'); setTimeout(() => box.classList.remove('kresli'), 600); }); io.observe(box); }
+  if (!maly && animuj && window.IntersectionObserver) { const io = new IntersectionObserver(l => { if (!l.at(-1).isIntersecting) return; io.disconnect(); box.classList.add('kresli'); setTimeout(() => box.classList.remove('kresli'), 600); }); io.observe(box); }
 }
 
 const MESIC = { month: 'long', year: 'numeric' }, DATUM = { day: 'numeric', month: 'numeric', year: 'numeric' };

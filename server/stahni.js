@@ -134,15 +134,15 @@ const smim = async u => !robotsZakazuje(await robots(u), u.pathname + u.search);
 export const robotsMapy = async web => [...(await robots(new URL(web))).matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map(m => m[1]).filter(s => /^https?:/.test(s));
 
 // Cizí weby čteme po jednom s rozestupem od konce minulého dotazu. Na Zboží.cz čeká uživatel, proto až 4 dotazy naráz a nejvýš 4 za sekundu.
-const HOST_ZBOZI = new URL(process.env.ZBOZI_URL || 'https://www.zbozi.cz').host;
-const naraz = host => host === HOST_ZBOZI ? 4 : 1;
-const rozestup = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI ? 250 : ROZESTUP;
+const HOST_ZBOZI = new URL(process.env.ZBOZI_URL || 'https://www.zbozi.cz').host, ZA_SEKUNDU = 4;
+const poOknech = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI;
+const naraz = (host, poradi) => host !== HOST_ZBOZI ? 1 : clovek(poradi) ? 4 : 2; // dvě místa jsou vždycky volná pro člověka
 const fronty = new Map();
 /** Přednost dotazu: 2 = člověk otevřel výrobek, 1 = ceny karet na obrazovce, 0,5 = jejich přesné ověření, 0 = práce na pozadí. Objekt se dá povýšit i ve frontě. */
 export const PREDNOST = { clovek: 2, karta: 1, overeni: .5, pozadi: 0 };
 const clovek = poradi => (poradi?.p ?? 2) >= 2;
-// Na co člověk přímo nečeká, jde nejvýš dvakrát za sekundu
-const rozestupKaret = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI ? 500 : 0;
+/** Kdy smí odejít další dotaz. Na co člověk přímo nečeká, jde nejvýš dvakrát za sekundu. Otevřený výrobek si o nabídky a vývoj ceny řekne najednou, za celou sekundu ale nikdy neodejdou víc než čtyři dotazy. */
+const smiOdejit = (host, f, poradi) => !poOknech(host) ? f.dalsi : Math.max(f.odeslane.length < ZA_SEKUNDU ? 0 : f.odeslane.at(-ZA_SEKUNDU) + 1000, clovek(poradi) ? 0 : (f.odeslane.at(-1) ?? 0) + 500);
 // Když Zboží.cz řekne, že je dotazů moc, dáme mu pokoj: ceny karet a práce na pozadí počkají minutu, příště dvě, nejvýš čtvrt hodiny.
 // Výrobek, který člověk sám otevřel, zkusíme znovu po deseti vteřinách.
 const klid = { od: 0, do: 0, krat: 0, vsem: 0 };
@@ -154,20 +154,24 @@ function pockej(poradi) {
 function poRade(host, prace, poradi) {
   if (fronty.size > 1000) for (const [h, f] of fronty) if (!f.bezi && !f.cekaji.length && f.dalsi < Date.now()) fronty.delete(h);
   let f = fronty.get(host);
-  if (!f) fronty.set(host, f = { bezi: 0, dalsi: 0, dalsiKarta: 0, cekaji: [], casovac: null });
+  if (!f) fronty.set(host, f = { bezi: 0, dalsi: 0, odeslane: [], cekaji: [], casovac: null });
   return new Promise((ok, ko) => { f.cekaji.push({ prace, ok, ko, poradi }); pust(host, f); });
 }
 function pust(host, f) {
-  if (!f.cekaji.length || f.bezi >= naraz(host)) return;
+  if (!f.cekaji.length) return;
   const naRade = f.cekaji.reduce((n, x, i, l) => (x.poradi?.p ?? 2) > (l[n].poradi?.p ?? 2) ? i : n, 0), { prace, ok, ko, poradi } = f.cekaji[naRade];
-  const cekej = Math.max(f.dalsi, clovek(poradi) ? 0 : f.dalsiKarta) - Date.now();
+  if (f.bezi >= naraz(host, poradi)) return;
+  const cekej = smiOdejit(host, f, poradi) - Date.now();
   clearTimeout(f.casovac); f.casovac = null;
   if (cekej > 0) { f.casovac = setTimeout(() => { f.casovac = null; pust(host, f); }, cekej); return; }
   f.cekaji.splice(naRade, 1);
-  f.bezi++; f.dalsi = Date.now() + rozestup(host); f.dalsiKarta = Date.now() + rozestupKaret(host);
-  prace().then(ok, ko).finally(() => { f.bezi--; if (naraz(host) === 1) f.dalsi = Date.now() + rozestup(host); pust(host, f); });
+  f.bezi++; f.dalsi = Date.now() + ROZESTUP; f.odeslane.push(Date.now()); if (f.odeslane.length > ZA_SEKUNDU) f.odeslane.shift();
+  prace().then(ok, ko).finally(() => { f.bezi--; if (host !== HOST_ZBOZI) f.dalsi = Date.now() + ROZESTUP; pust(host, f); });
   pust(host, f);
 }
+
+/** Dotaz ve frontě dostal větší přednost: podíváme se, jestli už nemůže odejít. */
+export const popozen = () => { const f = fronty.get(HOST_ZBOZI); if (f) pust(HOST_ZBOZI, f); };
 
 export const stahni = async url => dekoduj(await odpoved(url));
 export const stahniStranku = async url => { const r = await odpoved(url); return { html: dekoduj(r), url: r.url }; };

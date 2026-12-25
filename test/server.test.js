@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 
+let nabidkyPomaleho = 0; const strankyKategorie = [];
 let cena = 1000, nej = 5000, vypadek = 0, odmita = 0, dotazuOdmitnuto = 0;
 const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', vendor: { displayName: 'Bosch' }, category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
   { id: 'd', price: 700000, displayName: 'Pračka', shop: { id: 1, displayName: 'Drahý', rating: 97, overallRatingCount: 5 }, availability: 'in_stock', delivery: { count: 1, minPrice: 0 } },
@@ -47,10 +48,15 @@ const obchod = http.createServer((q, r) => {
   if (q.url.startsWith('/api/v3/product/jen-hvezdy/experience')) { r.statusCode = 204; return r.end(); }
   if (q.url.startsWith('/api/v3/product/s-recenzemi/experience/histogram')) return r.end(JSON.stringify({ histogram: [{ stars: 5, count: 7 }, { stars: 1, count: 3 }], rating: 80 }));
   if (q.url.startsWith('/api/v3/product/s-recenzemi/experience')) { dotazuRecenzi++; return r.end(JSON.stringify({ count: 20, experiences: recenzeApi })); }
+  if (q.url.startsWith('/api/v3/product/pomaly')) return setTimeout(() => { nabidkyPomaleho = 1; r.end(JSON.stringify(vyrobekApi)); }, 900);
   if (q.url.startsWith('/api/v3/product/')) return r.end(vypadek ? '<html></html>' : JSON.stringify(vyrobekApi));
   if (q.url.startsWith('/api/v3/pricetrend/product-v3/7')) { let t = ''; q.on('data', d => t += d); q.on('end', () => r.end(q.method === 'POST' && JSON.parse(t).monthsBack === 13 && !vypadek ? JSON.stringify(trendApi) : '{}')); return; }
   if (q.url.startsWith('/api/v1/product/404/')) { r.statusCode = 404; return r.end(); }
   if (q.url.startsWith('/api/v1/product/8/similar?limit=300')) return r.end(JSON.stringify({ products: [['susicka-bosch-nova', 'Bosch sušička Nova', 8000], ['presny', 'Přesný', 1], ['zlevnil', 'Zlevnil', 800], ['zdrazil', 'Zdražil', 1000]].map(([s, n, c], i) => ({ productId: 21 + i, displayName: n, normalizedName: s, minPrice: c * 100, shopCount: 12, rating: 95, reviewsCount: 4, images: [{ imageUrl: '//d25-a.sdn.cz/a.png' }] })) }));
+  if (q.url.startsWith('/api/v1/product/99/similar')) { // vyřazený výrobek: celá kategorie po stránkách
+    strankyKategorie.push(q.url.split('?')[1]); const od = Number(/offset=(\d+)/.exec(q.url)?.[1] ?? 0);
+    return r.end(JSON.stringify({ products: Array.from({ length: od ? 20 : 300 }, (_, i) => ({ productId: 5000 + od + i, displayName: `Celek ${od + i}`, normalizedName: od && !i ? 'celek-0' : `celek-${od + i}`, minPrice: od && !i ? 100 : 1000 * (1 + od + i), shopCount: 2, images: [] })) }));
+  }
   if (q.url.startsWith('/api/v1/product/7/similar')) return r.end(vypadek ? 'x' : JSON.stringify(podobneApi));
   if (q.url === '/blok') { r.statusCode = 403; return r.end(); }
   r.setHeader('content-type', 'text/html; charset=utf-8');
@@ -306,6 +312,23 @@ test('vývoj ceny: nečeká na podobné zboží, přežije výpadek i restart a 
   db.prepare('UPDATE trendy SET cas=? WHERE id=7').run(Date.now() - 864e5 * 2); vypadek = 1;
   try { assert.deepEqual((await vyvojCeny('bosch-wan-28')).body, r.d.historie.body); } finally { vypadek = 0; }
   assert.equal((await A('POST', 'historie', { slug: '../x' })).s, 404); assert.equal((await klient()('POST', 'historie', { slug: 'bosch-wan-28' })).s, 401);
+});
+test('vývoj ceny: zboží bez variant má graf dřív než nabídky, zboží s variantami počká na tu správnou', async () => {
+  const { vyvojCeny } = await import('../server/katalog.js');
+  for (const [slug, cislo] of [['pomaly-jeden', 7], ['pomaly-varianty', -999], ['pomaly-omyl', 999]]) db.prepare("INSERT INTO vyrobky(slug,nazev,hledani,cislo,cas) VALUES(?,?,'',?,1)").run(slug, slug, cislo);
+  nabidkyPomaleho = 0; assert.ok((await vyvojCeny('pomaly-jeden')).body.length > 1); assert.equal(nabidkyPomaleho, 0, 'na nabídky se nečeká');
+  nabidkyPomaleho = 0; assert.ok((await vyvojCeny('pomaly-varianty')).body.length > 1); assert.equal(nabidkyPomaleho, 1, 'číslo ze seznamu může patřit jiné variantě');
+  nabidkyPomaleho = 0; assert.ok((await vyvojCeny('pomaly-omyl')).body.length > 1, 'když číslo nesedí, graf dodá výrobek sám');
+});
+test('obnova kategorie přes vyřazený výrobek projde všechny stránky, kvůli kartě jen první', async () => {
+  const { obnovKategorii } = await import('../server/katalog.js'), { PREDNOST } = await import('../server/stahni.js');
+  db.prepare("INSERT INTO kategorie(nazev,vzory) VALUES('Celky','[-99,8]')").run();
+  assert.equal(await obnovKategorii('Celky'), 319); assert.deepEqual(strankyKategorie.splice(0), ['limit=300', 'limit=300&offset=300']);
+  assert.equal(db.prepare("SELECT count(*) n FROM vyrobky WHERE kat='Celky'").get().n, 319);
+  assert.equal(db.prepare("SELECT od FROM vyrobky WHERE slug='celek-0'").get().od, 10, 'opakovaná varianta cenu nepřepíše');
+  assert.deepEqual(JSON.parse(db.prepare("SELECT vzory FROM kategorie WHERE nazev='Celky'").get().vzory), [-99, 5000, 5001, 5002]);
+  assert.equal(await obnovKategorii('Celky', PREDNOST.karta), 300); assert.deepEqual(strankyKategorie.splice(0), ['limit=300']);
+  db.exec("DELETE FROM vyrobky WHERE kat='Celky'; DELETE FROM kategorie WHERE nazev='Celky'");
 });
 test('přejmenovaný výrobek a zrušená varianta se načtou, hlídka ale cizí cenu nevezme', async () => {
   const { vyrobek, cenaVyrobku } = await import('../server/katalog.js');

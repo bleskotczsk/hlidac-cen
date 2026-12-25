@@ -43,7 +43,7 @@ const sloupce = new Set(db.prepare('PRAGMA table_info(polozky)').all().map(s => 
 for (const [s, typ] of [['min30', 'REAL'], ['kod', 'INTEGER NOT NULL DEFAULT 0'], ['obchod', 'TEXT'], ['obrazek', 'TEXT']]) if (!sloupce.has(s)) db.exec(`ALTER TABLE polozky ADD COLUMN ${s} ${typ}`);
 if (!db.prepare('PRAGMA table_info(uzivatele)').all().some(s => s.name === 'jazyk')) db.exec("ALTER TABLE uzivatele ADD COLUMN jazyk TEXT NOT NULL DEFAULT 'cs'");
 const slVyrobku = new Set(db.prepare('PRAGMA table_info(vyrobky)').all().map(s => s.name));
-for (const [s, typ] of [['kat', 'TEXT'], ['pokles', 'REAL'], ['minrok', 'INTEGER'], ['znacka', 'TEXT'], ['hod', 'REAL'], ['hlasu', 'INTEGER'], ['odhad', 'REAL']]) if (!slVyrobku.has(s)) db.exec(`ALTER TABLE vyrobky ADD COLUMN ${s} ${typ}`);
+for (const [s, typ] of [['kat', 'TEXT'], ['pokles', 'REAL'], ['minrok', 'INTEGER'], ['znacka', 'TEXT'], ['hod', 'REAL'], ['hlasu', 'INTEGER'], ['odhad', 'REAL'], ['cislo', 'INTEGER']]) if (!slVyrobku.has(s)) db.exec(`ALTER TABLE vyrobky ADD COLUMN ${s} ${typ}`);
 db.exec('CREATE INDEX IF NOT EXISTS i_kat ON vyrobky(kat, obchodu); CREATE INDEX IF NOT EXISTS i_pokles ON vyrobky(pokles) WHERE pokles>=5');
 if (!db.prepare('PRAGMA table_info(kategorie)').all().some(s => s.name === 'oddeleni')) db.exec('ALTER TABLE kategorie ADD COLUMN oddeleni TEXT');
 const st = new Map();
