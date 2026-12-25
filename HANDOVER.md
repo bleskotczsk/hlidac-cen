@@ -152,7 +152,7 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 - **Data statické ukázky** (`public/sklad.json`, `karty-*.json` a další, asi 175 MB). Bez nich `npm run ukazka` skončí hláškou. Nasazená aplikace je nepotřebuje.
 - **Jednorázové skripty,** kterými vznikl `server/zaklad.json.br` a data ukázky, a **místní napodobenina Zboží.cz** pro zkoušky. Byly jen v pracovním prostředí a s ním zaniknou.
 
-[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Změny z verzí 20 až 26 v ní nejsou. Recenze v ní být nemohou, potřebují server.
+[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Vzhled a ovládání odpovídají verzi 27, chybí v ní stránka Všechny kategorie. Běží na claude.ai, takže funguje i s vypnutým počítačem majitele. Obrázky musí být WebP: verzi se soubory AVIF claude.ai neukáže nikomu mimo účet. Recenze v ní být nemohou, potřebují server.
 
 ## Výchozí katalog `server/zaklad.json.br`
 

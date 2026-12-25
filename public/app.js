@@ -56,7 +56,8 @@ const kartaHlidky = (w, a) => {
 };
 /** Regál s výřezy výrobků; ceny se doplní, jakmile je známe. */
 // Vlastní obrázky jsou v AVIF, který má polovinu velikosti. Prohlížeč, který ho neumí, dostane WebP (viz posluchač chyb dole).
-let format = 'avif';
+// Ukázka má jen WebP: stránku se soubory AVIF claude.ai nedovolí ukázat lidem mimo účet majitele.
+let format = UKAZKA ? 'webp' : 'avif';
 const regal = (l, odkazy = true) => `<div class="regal" ${odkazy ? 'role="group" aria-label="' + t('Vystavené zboží, posouvejte do stran') + '" tabindex="0"' : 'aria-hidden="true"'}>${l.map((r, i) => { const el = odkazy ? 'a' : 'span'; return `<${el} class="kus" style="--i:${i}"${odkazy ? ` href="#v-${klicKarty(r)}" data-k="${klicKarty(r)}"` : ''}><span class="stoji"><img src="regal/${r.slug}.${format}" alt="" style="--v:${r.velikost}"></span><span class="etiketa"><b>${esc(r.nazev)}</b>${odkazy ? cenaRegalu(r) : r.od ? cenaRegalu(r) : '<small></small>'}</span></${el}>`; }).join('')}</div>`;
 const tipy = () => ['iPhone 17', 'PlayStation 5', t('Fritéza'), 'Lego', 'Dyson', 'Nike'];
 let vyloha = null, vylohaCas = 0, nesuVylohu = null;
