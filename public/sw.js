@@ -1,4 +1,4 @@
-const V = 'hc-27', ZNACKA = new URL(location.href).searchParams.get('v') ?? V;
+const V = 'hc-28', ZNACKA = new URL(location.href).searchParams.get('v') ?? V;
 // Bez en.js: angličtinu má uloženou jen ten, kdo ji používá
 const TEXTY = ['/style.css', '/app.js', '/api.js', '/cena.js', '/graf.js', '/obrazky.js', '/varianty.js', '/oddeleni.js', '/filtr.js', '/jazyk.js', '/vzhled.js'], STALE = ['/archivo-latin.woff2', '/archivo-latin-ext.woff2', '/ikona.svg', '/ikona-192.png', '/manifest.webmanifest'];
 /** Soubor patří k verzi, o kterou si stránka řekla. Kdyby mezitím naběhla nová, uložili bychom ji pod starou značkou. */

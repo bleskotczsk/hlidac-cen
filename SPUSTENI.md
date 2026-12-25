@@ -2,7 +2,8 @@
 
 - **Doma na svém počítači:** zdarma a hned. Ceny se hlídají, jen když je počítač zapnutý.
 - **Z vašeho počítače na internet:** zdarma, dostanete se k ní odkudkoli, ale jen když je počítač zapnutý.
-- **Na serveru (Railway):** běží pořád a dostanete se k ní odkudkoli.
+- **Na Cloudflare:** zdarma, běží pořád a počítač k tomu nepotřebujete. Postup je v [CLOUDFLARE.md](CLOUDFLARE.md). **Doporučujeme.**
+- **Na serveru (Railway):** běží pořád, ale po zkušební době se platí.
 
 ## Doma na svém počítači
 
@@ -48,7 +49,7 @@ Než adresu dáte ostatním, přečtěte si [Než aplikaci otevřete ostatním](
 
 ## Na serveru
 
-Doporučená cesta je **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
+Jednodušší a zdarma je [Cloudflare](CLOUDFLARE.md). Kdo chce klasický server, může použít **Railway**: aplikace se nasadí přímo z tohoto repozitáře, HTTPS dostanete hned a nemusíte nic psát do terminálu. Začít můžete **zdarma**, viz níže. Tarif Hobby stojí 5 USD měsíčně a v ceně je spotřeba za stejnou částku. Co je nad ni, se doplácí. Aplikace při zkoušce zabírala asi 250 MB paměti a 240 MB disku, takže by se do základní částky měla vejít. Je to odhad, skutečnou spotřebu uvidíte na Railway. Ceny se mění, aktuální jsou na [railway.com/pricing](https://railway.com/pricing).
 
 Popisky tlačítek na Railway se mohou časem trochu lišit.
 

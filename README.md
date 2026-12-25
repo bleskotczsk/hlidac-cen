@@ -18,7 +18,7 @@ npm start
 
 Aplikace běží na http://localhost:3000. Data jsou v `data/` (SQLite a klíče pro upozornění), tuto složku zálohujte.
 
-**Nasazení na internet** (Railway nebo vlastní server) popisuje krok za krokem [SPUSTENI.md](SPUSTENI.md).
+**Nasazení na internet:** nejjednodušší a zdarma je Cloudflare, postup je v [CLOUDFLARE.md](CLOUDFLARE.md). Railway a vlastní server popisuje [SPUSTENI.md](SPUSTENI.md).
 
 Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci ani upozornění. Na Androidu zvolte v Chromu „Nainstalovat aplikaci“, na iPhonu v Safari „Sdílet“ a „Přidat na plochu“.
 
@@ -31,6 +31,8 @@ Pro mobil musí web běžet na **HTTPS**, jinak prohlížeč nedovolí instalaci
 | `SMTP_URL`, `MAIL_OD` | Totéž přes vlastní poštovní server, např. `smtps://uzivatel:heslo@smtp.example.cz`. |
 | `INTERVAL_HODIN` | Jak často kontrolovat hlídané ceny. Výchozí jsou 2 hodiny pro zboží ze srovnání a 6 hodin pro odkazy z jiných obchodů. |
 | `REGISTRACE=vypnuta` | Zakáže nové účty. |
+| `REGISTRACE=volna` | Pustí registraci bez ověření e-mailu. Jen na předvádění. |
+| `POSTA_EMAIL`, `POSTA_HESLO` | Schránka Gmail nebo Seznam a její heslo aplikace. Platí na Cloudflare, doma se vyplňují v `nastaveni.txt`. |
 | `PROVOZOVATEL`, `KONTAKT` | Kdo aplikaci provozuje a kam mu napsat. Ukáže se na stránce `/soukromi`, kontakt dostanou i push služby. |
 | `TUNEL_TOKEN` | Jen pro zveřejnění z domácího počítače: klíč ke Cloudflare Tunnel s vlastní adresou ve `VEREJNA_URL`. Bez něj je adresa dočasná. |
 | `ZA_PROXY=1` | Nastavte jen za vlastní reverzní proxy, která doplňuje `X-Forwarded-For`. |

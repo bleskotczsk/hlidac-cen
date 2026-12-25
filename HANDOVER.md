@@ -1,12 +1,12 @@
 # Předání projektu HlídačCen
 
-Stav k 25. 12. 2026, verze 27. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
+Stav k 26. 12. 2026, verze 28. Dokument je pro toho, kdo na aplikaci bude dál pracovat. Jak aplikace funguje, popisuje [README.md](README.md), jak ji spustit, [SPUSTENI.md](SPUSTENI.md). Tady je hlavně to, co z nich nevyčtete.
 
 ## Ve zkratce
 
 HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývoj a upozorní, až cena skutečně klesne. Je to webová aplikace, kterou jde nainstalovat i do telefonu (PWA).
 
-- **Kde běží:** doma na počítači majitele s Windows. Na internet ji zpřístupňuje Cloudflare Tunnel na jeho vlastní doméně.
+- **Kde běží:** zatím doma na počítači majitele s Windows, na internet ji zpřístupňuje Cloudflare Tunnel na jeho vlastní doméně. Verze 28 je připravená běžet **přímo na Cloudflare**, postup pro majitele je v [CLOUDFLARE.md](CLOUDFLARE.md).
 - **Majitel není programátor.** Novou verzi dostává jako ZIP a spouští ji dvojklikem. Pokyny mu pište česky, krátce a po krocích.
 - **Kód:** větev `main` tohoto repozitáře, pracuje se přímo v ní.
 
@@ -21,15 +21,16 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Verze 25: stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, majitel ji výslovně nepotvrdil |
 | Verze 26: graf ceny se ukáže dřív než nabídky, katalog má 777 507 výrobků v 3 112 kategoriích | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Vyzkoušená z rozbaleného ZIPu i přechodem z dat verzí 24 a 25, ale ne na Windows |
 | Verze 27: zrychlení celé aplikace, viz „Jak je to rychlé“ | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Výměna verzí 24 a 26 za 27 je vyzkoušená, ale ne na Windows |
+| Verze 28: běh na Cloudflare, ceny karet najednou, víc zboží, opravy | Vyzkoušená v místním `workerd` a prohlížeči. **Na skutečném Cloudflare ještě neběžela** |
 | Server na iPadu | Majitel se ptal. Nejde to spolehlivě: iPadOS programy na pozadí uspí. Prohlížet aplikaci na iPadu jde přes její adresu |
 | Tempo dotazů na Zboží.cz | **K rozhodnutí**, viz „Rizika“ |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
 | `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
 
-**První krok:** zeptejte se majitele, jaké číslo verze vidí v černém okně a jaké na webu dole v Nastavení. Obě mají být 27. Pak ať zkusí „Přečíst recenze“ pod názvem výrobku (třeba JBL Flip 7) a cenu MacBooku Pro.
+**První krok:** zeptejte se majitele, jaké číslo verze vidí v černém okně a jaké na webu dole v Nastavení. Obě mají být 28. Pak ať zkusí „Přečíst recenze“ pod názvem výrobku (třeba JBL Flip 7) a cenu MacBooku Pro.
 
-- Černé okno píše méně než 27: spustil starou složku.
-- Černé okno píše 27, web méně nebo nic: prohlížeč drží starou stránku, viz „Na co si dát pozor“.
+- Černé okno píše méně než 28: spustil starou složku.
+- Černé okno píše 28, web méně nebo nic: prohlížeč drží starou stránku, viz „Na co si dát pozor“.
 
 ## Spuštění pro vývoj
 
@@ -47,7 +48,7 @@ npm start
 npm test
 ```
 
-Testů je 86, trvají asi 15 sekund a internet nepotřebují. Automaticky se nikde nespouštějí, pusťte je před každým vydáním.
+Testů je 130, trvají asi 40 sekund a internet nepotřebují. Automaticky se nikde nespouštějí, pusťte je před každým vydáním.
 
 Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scripts/doma.js`, veřejné přes `node scripts/doma.js verejne`. Aby zkouška nesáhla na skutečná data, nastavte `HLIDAC_SLOZKA` na jinou složku, `PORT` na volný port a `OTEVRIT=0`, ať se neotvírá prohlížeč.
 
@@ -80,6 +81,25 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 
 Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zboží a historii cen, **je nenahraditelná**. `katalog.db` obsahuje názvy zboží a aplikace si ji umí stáhnout znovu.
 
+## Cloudflare
+
+Stejný server jako doma, jen zabalený jinak. Rozdíly v kódu jsou podmíněné konstantou `CLOUD` (`server/db.js`), zapíná ji proměnná `CLOUDFLARE=1` ve `wrangler.jsonc`.
+
+| Soubor | K čemu je |
+|---|---|
+| `cloudflare/worker.js` | Vstup. Soubory webu vydává Cloudflare sám, `/api/*` a `/soukromi` jdou do jediného Durable Objectu, ve kterém běží celý server i databáze |
+| `cloudflare/sqlite.js` | Náhrada `node:sqlite` nad databází Durable Objectu |
+| `cloudflare/posta.js` | Odesílání e-mailů přes port 465 (nodemailer tam nefunguje) |
+| `scripts/cloudflare.js` | Připraví `cloudflare/web/` a zboží v kompaktních souborech. Spouští ho sám `wrangler deploy` |
+
+- **Zboží není v databázi po řádcích.** Bezplatný tarif smí zapsat 100 000 řádků denně, proto leží v tabulce `balik` ve stovkách velkých dílků. Změněné ceny jsou v `zmeny`, nové výrobky v `nove`. Nový katalog se vymění sám při prvním spuštění nové verze.
+- **Limity tarifu zdarma:** 100 000 dotazů, 5 milionů přečtených a 100 000 zapsaných řádků denně, 128 MB paměti, 30 sekund výpočtu na dotaz, 50 dotazů ven na jedno volání. Nulují se o půlnoci UTC. Kolik toho aplikace drží v paměti, určuje `V_PAMETI` v `server/katalog.js` a `PAMET` v `server/zbozi.js`.
+- **Práce na pozadí** neběží pořád. Objekt si nastavuje budík, probudí se, udělá pár dotazů a usne (`pozadi` v `server/index.js`).
+- **Zkouška:** `npx wrangler dev`. Test `test/cloud.test.js` pouští testy serveru v podobě pro Cloudflare i bez něj.
+- **Co se neví:** jestli Zboží.cz odpoví na dotazy z adres Cloudflare. Když ne, zůstanou ceny „asi“. Limity ani odmítnutí neobcházejte, řešením je dohoda se Seznamem.
+- **Liší se od domácí verze:** odkaz „přímo na výrobek“ nehledá v mapách webů obchodů. Účty a hlídané zboží z domácího počítače se nepřenášejí.
+- `REGISTRACE=volna` pustí registraci bez ověření e-mailu. Je jen na předvádění.
+
 ## Počítač majitele
 
 - Data a nastavení jsou v `%LOCALAPPDATA%\HlidacCen`, mimo složku aplikace. Nová verze je proto nepřepíše. **Automaticky se nezálohují.**
@@ -89,7 +109,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 ## Jak vydat novou verzi
 
-1. V `public/sw.js` zvyšte číslo `hc-27` na další. Je to zároveň číslo verze: ukazuje se v černém okně i v Nastavení a nová verze podle něj pozná a vypne starší spuštěnou.
+1. V `public/sw.js` zvyšte číslo `hc-28` na další. Je to zároveň číslo verze: ukazuje se v černém okně i v Nastavení a nová verze podle něj pozná a vypne starší spuštěnou.
 2. Pusťte `npm test`.
 3. Změny uložte a nahrajte do `main`.
 4. Vytvořte ZIP z uloženého stavu:
