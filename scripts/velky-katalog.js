@@ -19,7 +19,8 @@ for (const f of fs.readdirSync(P).filter(f => /^seznam-[a-z]+\.json$/.test(f))) 
   for (const x of d.v) { sFotkou++; mam.add(x[0]); for (const y of x[14] ?? []) if (y[4]) mam.add(y[4]); const m = pocty.get(id) ?? pocty.set(id, new Map()).get(id), k = d.k[x[2]]; m.set(k, (m.get(k) ?? 0) + 1); }
 }
 // Napřed to, co prodává nejvíc obchodů, ať hledání dá dobré výsledky dřív, než dorazí všechno. Podobné názvy vedle sebe se líp balí.
-const STUPNE = [8, 3, 0], VELIKOST = 26e3, podle = new Map();
+// Jedna verze na claude.ai smí mít nejvýš 512 souborů a obrázky s nabídkami jich zaberou přes 450, proto jen dva stupně.
+const STUPNE = [5, 0], VELIKOST = 40e3, podle = new Map();
 for (const x of z.vyrobky) {
   const odvozena = slovaNazvu(x[1]).trim().replaceAll(' ', '-'), slug = x[0] || odvozena; if (mam.has(slug)) continue;
   const kat = z.kategorie[x[2]], id = oddeleniPro(kat)?.id ?? 'jine', o = podle.get(id) ?? podle.set(id, STUPNE.map(() => [])).get(id);

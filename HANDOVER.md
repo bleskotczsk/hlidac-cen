@@ -154,8 +154,8 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 
 [Verze na claude.ai](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (jen pro majitele) běží bez serveru, takže funguje i s vypnutým počítačem majitele. Zná celý katalog, 776 727 výrobků (varianty jsou sloučené):
 - **19 740 výrobků** má fotky, nabídky obchodů a vývoj ceny, uložené k 24. 12. 2026. Stará se o ně `public/demo.js`.
-- **Ostatní** mají název, orientační cenu, počet obchodů a hodnocení. Místo fotky je značka s kategorií a tlačítko vede na porovnání na Zboží.cz. Hledá v nich `public/velky.js` ve vlastním vlákně prohlížeče. Data (`velky.json`, 63 souborů `vse-*.json`, 16 MB) se stáhnou při prvním hledání, oddělení si bere jen svou část.
-- **Po změně katalogu** pusťte `node scripts/velky-katalog.js`, pak `npm run ukazka` a nahrajte změněné soubory z `dist/`.
+- **Ostatní** mají název, orientační cenu, počet obchodů a hodnocení. Místo fotky je značka s kategorií a tlačítko vede na porovnání na Zboží.cz. Hledá v nich `public/velky.js` ve vlastním vlákně prohlížeče. Data (`velky.json` a `vse-*.json`, 16 MB) se stáhnou při prvním hledání, oddělení si bere jen svou část.
+- **Po změně katalogu** pusťte `node scripts/velky-katalog.js`, pak `npm run ukazka` a nahrajte změněné soubory z `dist/`. Jedna verze smí mít nejvýš 512 souborů.
 - Ceny se samy neobnovují a recenze v ní nejsou, obojí potřebuje server. Obrázky musí být WebP: verzi se soubory AVIF claude.ai neukáže nikomu mimo účet.
 
 ## Výchozí katalog `server/zaklad.json.br`
