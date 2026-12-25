@@ -687,7 +687,7 @@ export const KATEGORIE = {
   'Brusné desky': 'Sanding boards', 'Brusné papíry': 'Sandpaper', 'Brýlové obroučky': 'Eyeglass frames', 'Bubble tea': 'Bubble tea', 'Bubenické stoličky': 'Drum stools',
   'Cedníky a síta': 'Colanders and sieves', 'Cement': 'Cement', 'Cestovní filtry na vodu': 'Travel water filters', 'Cestovní hry': 'Travel games',
   'Cyklistické dresy': 'Cycling jerseys', 'Čalounění dveří': 'Door panels', 'Časopisy': 'Magazines', 'Čerpadla do akvárií': 'Aquarium pumps',
-  'Česací hlavy': 'Shaver heads', 'Čidla automobilů': 'Car sensors', 'Čističe komínů': 'Chimney cleaners', 'Čističe myček': 'Dishwasher cleaners',
+  'Česací hlavy': 'Toy styling heads', 'Čidla automobilů': 'Car sensors', 'Čističe komínů': 'Chimney cleaners', 'Čističe myček': 'Dishwasher cleaners',
   'Čističe odpadu': 'Drain cleaners', 'Čističe podlah': 'Floor cleaners', 'Čluny': 'Boats', 'Čokoládové a ořechové pomazánky': 'Chocolate and nut spreads',
   'Čokoládové tyčinky': 'Chocolate bars', 'Dámská saka': 'Women\'s blazers', 'Dárkové tašky': 'Gift bags', 'Dárkové visačky': 'Gift tags',
   'Dávkovače krmiva': 'Pet feeders', 'Dávkovače léků': 'Pill organisers', 'Defibrilátory': 'Defibrillators', 'Dekorace do akvárií': 'Aquarium decorations',
