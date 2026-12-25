@@ -2,11 +2,13 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const DATA = process.env.DATA_DIR || path.join(import.meta.dirname, '..', 'data');
-fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+/** Běží aplikace na Cloudflare? Tam jí databázi podstrčí cloudflare/sqlite.js a souborů se nedotýká. */
+export const CLOUD = process.env.CLOUDFLARE === '1';
+export const DATA = CLOUD ? '/tmp' : process.env.DATA_DIR || path.join(import.meta.dirname, '..', 'data');
+if (!CLOUD) fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 export const db = new DatabaseSync(path.join(DATA, 'hlidac.db'));
+if (!CLOUD) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32000; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
 db.exec(`
-PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32000; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS uzivatele(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, heslo TEXT NOT NULL, mail INTEGER NOT NULL DEFAULT 1, vytvoren INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS relace(token TEXT PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, plati INTEGER NOT NULL);
 -- Položka je sdílená: stejný odkaz se stahuje jednou pro všechny. Ručně zapisované a kotvené jsou soukromé (klic obsahuje uživatele).
@@ -19,7 +21,11 @@ CREATE TABLE IF NOT EXISTS hlidky(id INTEGER PRIMARY KEY, uzivatel INTEGER NOT N
   typ TEXT NOT NULL, nazev TEXT, prah REAL NOT NULL DEFAULT 5, cil REAL, posledni_cena REAL, posledni_cas INTEGER NOT NULL DEFAULT 0, vytvoreno INTEGER NOT NULL, UNIQUE(uzivatel,polozka));
 CREATE TABLE IF NOT EXISTS upozorneni(id INTEGER PRIMARY KEY, uzivatel INTEGER NOT NULL REFERENCES uzivatele ON DELETE CASCADE, hlidka INTEGER REFERENCES hlidky ON DELETE SET NULL,
   cas INTEGER NOT NULL, nadpis TEXT NOT NULL, text TEXT NOT NULL, precteno INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS vyrobky(slug TEXT PRIMARY KEY, nazev TEXT NOT NULL, obrazek TEXT, od REAL, obchodu INTEGER NOT NULL DEFAULT 0, hledani TEXT NOT NULL, kategorie TEXT NOT NULL DEFAULT '', cas INTEGER NOT NULL, precteno INTEGER) WITHOUT ROWID;
+-- Zboží: balik = základ v úsporné podobě (balik.js), zmeny = přečtené ceny po kategoriích, nove = výrobky, které v základu nejsou, kat_navic = jejich kategorie
+CREATE TABLE IF NOT EXISTS balik(id INTEGER PRIMARY KEY, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS zmeny(kat INTEGER PRIMARY KEY, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS nove(id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, kat INTEGER NOT NULL, slova TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS kat_navic(id INTEGER PRIMARY KEY, nazev TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS obchody(klic TEXT PRIMARY KEY, web TEXT, hledani TEXT, cas INTEGER NOT NULL);
 -- Naposledy přečtené nabídky výrobků (zabalené), ať se po spuštění ukážou hned a jen se obnoví. videno = kdy je naposledy otevřel člověk
 CREATE TABLE IF NOT EXISTS trendy(id INTEGER PRIMARY KEY, cas INTEGER NOT NULL, data TEXT NOT NULL);
@@ -42,9 +48,6 @@ CREATE TABLE IF NOT EXISTS odbery(endpoint TEXT PRIMARY KEY, uzivatel INTEGER NO
 const sloupce = new Set(db.prepare('PRAGMA table_info(polozky)').all().map(s => s.name));
 for (const [s, typ] of [['min30', 'REAL'], ['kod', 'INTEGER NOT NULL DEFAULT 0'], ['obchod', 'TEXT'], ['obrazek', 'TEXT']]) if (!sloupce.has(s)) db.exec(`ALTER TABLE polozky ADD COLUMN ${s} ${typ}`);
 if (!db.prepare('PRAGMA table_info(uzivatele)').all().some(s => s.name === 'jazyk')) db.exec("ALTER TABLE uzivatele ADD COLUMN jazyk TEXT NOT NULL DEFAULT 'cs'");
-const slVyrobku = new Set(db.prepare('PRAGMA table_info(vyrobky)').all().map(s => s.name));
-for (const [s, typ] of [['kat', 'TEXT'], ['pokles', 'REAL'], ['minrok', 'INTEGER'], ['znacka', 'TEXT'], ['hod', 'REAL'], ['hlasu', 'INTEGER'], ['odhad', 'REAL'], ['cislo', 'INTEGER']]) if (!slVyrobku.has(s)) db.exec(`ALTER TABLE vyrobky ADD COLUMN ${s} ${typ}`);
-db.exec('CREATE INDEX IF NOT EXISTS i_kat ON vyrobky(kat, obchodu); CREATE INDEX IF NOT EXISTS i_pokles ON vyrobky(pokles) WHERE pokles>=5');
 if (!db.prepare('PRAGMA table_info(kategorie)').all().some(s => s.name === 'oddeleni')) db.exec('ALTER TABLE kategorie ADD COLUMN oddeleni TEXT');
 const st = new Map();
 export const q = sql => { let s = st.get(sql); if (!s) st.set(sql, s = db.prepare(sql)); return s; };

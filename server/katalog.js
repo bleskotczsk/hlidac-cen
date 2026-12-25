@@ -7,19 +7,22 @@ import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
-import { DATA, db, q, transakce } from './db.js';
+import { DATA, CLOUD, q, transakce } from './db.js';
 import { stahni, stahniBajty, stahniJson, Chyba, PREDNOST, popozen } from './stahni.js';
 import { odent } from './extract.js';
 import { rozeberVariantu, barva, jeDoplnek, JINAK, rozepis } from '../public/varianty.js';
 import { ODDELENI, REGAL, oddeleniPro } from '../public/oddeleni.js';
-import { slozVyber, zaradKategorie, jineOddeleni, vlaknoOddeleni } from './oddily.js';
+import { znakSouboru, postavBalik, rozlozSoubor, bezDia, slova2, DOPLNKY } from './balik.js';
+import * as sklad from './zbozi.js';
+import { zaznam, podleAdresy, najdi as misto, zmen, proFiltr, obrazek, kolikZbozi } from './zbozi.js';
+import { slozVyber, jineOddeleni, stranka, zapomenOddily } from './oddily.js';
 import { analyza } from '../public/cena.js';
-import { vyfiltruj, pestre, jenZnacka, uprav, kolik, RADIT } from '../public/filtr.js';
+import { vyfiltruj, pestre, jenZnacka, uprav } from '../public/filtr.js';
 
 const gunzip = promisify(zlib.gunzip);
 export const ZBOZI = process.env.ZBOZI_URL || 'https://www.zbozi.cz';
 const SOUBOR = path.join(DATA, 'katalog.db'), DEN = 864e5, TYDEN = 7 * DEN, CERSTVE = 30 * 60e3, KARTA = 2 * 36e5, OBNOVA = 100 * 60e3, CENA = 10 * 60e3;
-let jeKatalog = fs.existsSync(SOUBOR), ctenar = null, stavi = false, stav = { hotovo: 0, celkem: 0, bezi: false };
+let jeKatalog = !CLOUD && fs.existsSync(SOUBOR), ctenar = null, stavi = false, stav = { hotovo: 0, celkem: 0, bezi: false };
 
 /** Vlákno, které čte velký katalog (ctenar.js). Spustíme ho, až když je potřeba. */
 const cekaNa = new Map(); let cislo = 0;
@@ -77,6 +80,7 @@ export async function postavKatalog({ malo = maloMista() } = {}) {
   } finally { d?.close(); fs.rmSync(vedle, { force: true }); if (slozka) fs.rmSync(slozka, { recursive: true, force: true }); stavi = false; jeKatalog = fs.existsSync(SOUBOR); hledano.clear(); stav.bezi = false; }
 }
 export function hlidejKatalog() {
+  if (CLOUD) return; // tři miliony názvů bez cen se do bezplatného úložiště nevejdou
   const kolo = () => {
     let stari = Infinity; try { stari = Date.now() - fs.statSync(SOUBOR).mtimeMs; } catch { /* ještě není */ }
     if (stari > TYDEN) postavKatalog().catch(e => console.error('Katalog se nepodařilo stáhnout:', e.message));
@@ -84,10 +88,9 @@ export function hlidejKatalog() {
   setInterval(kolo, 36e5).unref(); kolo();
 }
 
-export const bezDia = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export { bezDia, obrazek, kolikZbozi, jineOddeleni };
 export const slova = s => [...new Set(bezDia(s).match(/[a-z0-9]+/g) ?? [])].slice(0, 8);
 const nazevZ = slug => { const s = slug.replace(/-/g, ' '); return s[0].toUpperCase() + s.slice(1); };
-const DOPLNKY = new Set('pro kryt kryty obal pouzdro sklo folie nahradni baterie nabijecka kabel drzak redukce adapter remen reminek filtr hadice sacky sada dil nalepka samolepka hracka detska compatible kompatibilni ochranne ochranna tvrzene case cover'.split(' '));
 
 // Názvy v katalogu neříkají, co je pračka a co hračka. To se učíme z výrobků samotných: každý uvádí kategorii
 // a podobné výrobky. Začneme zástupci běžných kategorií a pak po jednom čteme nejprodávanější známé výrobky.
@@ -98,64 +101,37 @@ const SEMINKA = `apple-iphone-17 samsung-galaxy-s25 sony-wh-1000xm5 jbl-flip-5 b
   kocarek-x-lander-x-run-2013 nokian-line-205-55-r16-91-h adidas-samba-id2054 makita-ddf485 matrace-gilda xiaomi-electric-scooter-4
   pampers-sensitive husqvarna-automower-305 msi-geforce-rtx-2070-aero-8g`.split(/\s+/);
 // Orientační cenu ze základu ukážeme s „asi“, dokud není starší než měsíc; jakmile je karta na obrazovce, ověří se
-let zakladCas = null;
-const odhadPlati = () => (zakladCas ??= Number(q("SELECT hodnota FROM stav WHERE klic='zaklad_cas'").get()?.hodnota ?? 0)) > Date.now() - 30 * DEN;
-const ZAKLAD = path.join(import.meta.dirname, 'zaklad.json.br');
-/** Základ po kouscích: napřed hlavička, pak vždy pár set výrobků. Rozbaluje se mimo hlavní vlákno a nikdy není v paměti celý. */
-async function* kusyZakladu(soubor) {
-  const cti = fs.createReadStream(soubor, { highWaterMark: 1 << 18 }), proud = soubor.endsWith('.br') ? cti.pipe(zlib.createBrotliDecompress({ chunkSize: 1 << 17 })) : cti, ZACATEK = '"vyrobky":[\n';
-  if (proud !== cti) cti.on('error', e => proud.destroy(e));
-  const d = new TextDecoder(); let zbytek = '', hlavicka = false;
-  for await (const k of proud) {
-    zbytek += d.decode(k, { stream: true });
-    if (!hlavicka) { const i = zbytek.indexOf(ZACATEK); if (i < 0) continue; hlavicka = true; yield JSON.parse(zbytek.slice(0, i) + '"vyrobky":[]}'); zbytek = zbytek.slice(i + ZACATEK.length); }
-    // Každý výrobek je na vlastním řádku; nedočtený poslední počká na další kousek
-    const n = zbytek.lastIndexOf('],\n'); if (n > 0) { yield JSON.parse('[' + zbytek.slice(0, n + 1) + ']'); zbytek = zbytek.slice(n + 3); }
-  }
-  const n = zbytek.lastIndexOf('\n]'); if (!hlavicka || n < 0) throw new Error('Soubor se základním zbožím není celý.');
-  if (n > 0) yield JSON.parse('[' + zbytek.slice(0, n) + ']');
+const odhadPlati = () => sklad.zakladCas() > Date.now() - 30 * DEN;
+sklad.nactiSklad();
+const ZAKLAD = CLOUD ? null : path.join(import.meta.dirname, 'zaklad.json.br'), HOTOVY = CLOUD ? null : path.join(import.meta.dirname, '..', 'balik');
+/** Dílky balíku ze souboru se základem. Milion výrobků se staví čtvrt minuty, a tak to dělá vlastní vlákno a aplikace mezitím odpovídá. */
+async function* dilkyZeSouboru(soubor) {
+  if (fs.statSync(soubor).size < 1e6) { yield* postavBalik(soubor); return; }
+  const w = new Worker(new URL('./stavba.js', import.meta.url), { workerData: soubor, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 4000 } }), fronta = []; let dal = null, konec = false, chyba = null; const vzbud = () => { dal?.(); dal = null; };
+  w.on('message', x => { x ? fronta.push(x) : konec = true; vzbud(); }); w.on('error', e => { chyba = e; vzbud(); }); w.on('exit', () => { if (!konec) chyba ??= new Error('Stavba balíku skončila předčasně.'); vzbud(); });
+  for (;;) { while (fronta.length) yield fronta.shift(); if (chyba) throw chyba; if (konec) return; await new Promise(ok => { dal = ok; }); }
 }
-/** Adresa výrobku je skoro vždycky jeho název bez diakritiky, v základu proto bývá jen nula. Kde je zapsaná, liší se od názvu. */
-const adresaZNazvu = nazev => slova2(nazev).replaceAll(' ', '-');
-/** Nový server zná jen názvy, a nepoznal by pračku od odsavače. Základ proto přidá výrobky s kategoriemi a orientační cenou; dnešní ceny si server načte sám.
- *  Starší databáze dostane jen to, co ještě nezná. Pracuje po kouscích, ať web mezitím odpovídá. */
+/** Dílky balíku, který je už postavený v souborech (Docker, Cloudflare). */
+async function* dilkyHotove(soubory, cti) { for (const f of soubory) yield* rozlozSoubor(await cti(f)); }
+/** Vymění základní zboží za novější. Ceny, které si server sám přečetl, zůstanou. Vrací, kolik výrobků přibylo. */
+async function vymenZaklad(dilky, znak) {
+  const n = await sklad.vymenBalik(dilky, znak);
+  transakce(() => { for (const { nazev, vzory } of sklad.vzoryZakladu()) if (vzory.length) q('INSERT INTO kategorie(nazev,vzory) VALUES(?,?) ON CONFLICT(nazev) DO UPDATE SET vzory=excluded.vzory WHERE vzory<>excluded.vzory').run(nazev, JSON.stringify(vzory)); });
+  zapomenPripravene(); return n;
+}
+/** Nový server zná jen názvy, a nepoznal by pračku od odsavače. Základ mu dá výrobky s kategoriemi, fotkou a orientační cenou; dnešní ceny si načte sám. */
 export async function naplnZaklad(soubor = ZAKLAD) {
-  const znak = String(fs.statSync(soubor).size); if (q("SELECT hodnota FROM stav WHERE klic='zaklad'").get()?.hodnota === znak) { rejstrikVcas(); return 0; }
-  const kolik = () => q('SELECT count(*) n FROM vyrobky').get().n, bylo = kolik(), stavZaklad = (klic, x) => q('INSERT INTO stav(klic,hodnota) VALUES(?,?) ON CONFLICT(klic) DO UPDATE SET hodnota=excluded.hodnota').run(klic, String(x));
-  // Co už známe, tomu necháme název, cenu i kategorii a doplníme jen orientační cenu a číslo výrobku
-  const vloz = q(`INSERT INTO vyrobky(slug,nazev,obrazek,obchodu,hledani,kategorie,cas,kat,znacka,hod,hlasu,odhad,cislo) VALUES(?,?,?,?,?,'',0,?,?,?,?,?,?)
-    ON CONFLICT(slug) DO UPDATE SET odhad=excluded.odhad, cislo=CASE WHEN precteno IS NULL THEN excluded.cislo ELSE coalesce(cislo,excluded.cislo) END, hledani=CASE WHEN nazev=excluded.nazev THEN excluded.hledani ELSE hledani END, kategorie=''`);
-  let z = null;
-  const zacatek = x => {
-    z = x; transakce(() => z.kategorie.forEach((k, i) => {
-      if (z.vzory?.[i]?.length) q('INSERT INTO kategorie(nazev,vzory) VALUES(?,?) ON CONFLICT(nazev) DO UPDATE SET vzory=excluded.vzory').run(k, JSON.stringify(z.vzory[i]));
-      if (z.oddeleni?.[i]) q('UPDATE kategorie SET oddeleni=? WHERE nazev=?').run(z.oddeleni[i], k);
-    }));
-    zaradKategorie(q);
-  };
-  const uloz = l => transakce(() => { for (const [slug, nazev, k, obchodu, foto, odhad, znacka, cislo, hodnoceni, hlasu] of l)
-    vloz.run(slug || adresaZNazvu(nazev), nazev, foto ? obrazek('https://' + foto) : null, obchodu, slug ? ' ' + slova2(nazev) : '', z.kategorie[k], znacka ? z.znacky[znacka - 1] : null, hodnoceni ?? null, hlasu ?? null, odhad ?? null, cislo || null); });
-  // Na pomalém disku by čekání na zápis po každém kousku trvalo minuty. O data přitom přijít nejde, nanejvýš se poslední kousek zopakuje.
-  db.exec('PRAGMA cache_size=-96000; PRAGMA wal_autocheckpoint=8000');
-  try {
-    for await (const kus of kusyZakladu(soubor)) {
-      if (!z) { zacatek(kus); continue; }
-      for (let i = 0; i < kus.length; i += 500) { uloz(kus.slice(i, i + 500)); await new Promise(ok => setImmediate(ok)); }
-    }
-  } finally { db.exec('PRAGMA cache_size=-32000; PRAGMA wal_autocheckpoint=1000; PRAGMA shrink_memory'); }
-  stavZaklad('zaklad', znak); stavZaklad('zaklad_cas', z.cas ?? 0); stavZaklad('znacky', JSON.stringify(z.znacky)); zakladCas = null;
-  zapomenRejstrik(); znacky = null; zapomenPripravene(); await rejstrikZbozi(); // první hledání pak nečeká
-  return kolik() - bylo;
+  if (soubor === ZAKLAD && fs.existsSync(path.join(HOTOVY, 'verze.json'))) {
+    const { znak, soubory } = JSON.parse(fs.readFileSync(path.join(HOTOVY, 'verze.json'), 'utf8'));
+    return sklad.zakladZnak() === znak ? 0 : vymenZaklad(dilkyHotove(soubory, f => fs.promises.readFile(path.join(HOTOVY, f))), znak);
+  }
+  const znak = znakSouboru(soubor); if (sklad.zakladZnak() === znak) return 0;
+  const n = await vymenZaklad(dilkyZeSouboru(soubor), znak); sklad.uklidPoStarem(); return n;
 }
-export { jineOddeleni };
-zaradKategorie(q);
-let znacky = null;
-/** Značku seznam neuvádí, ale názvem začíná: „Bosch Serie 4…“. */
-function znackaZNazvu(nazev) {
-  // Seznam značek ze základu máme uložený: vybírat ho z celého katalogu by na chvíli zastavilo web
-  if (!znacky) { const u = q("SELECT hodnota FROM stav WHERE klic='znacky'").get()?.hodnota, l = u ? JSON.parse(u) : q('SELECT DISTINCT znacka FROM vyrobky WHERE znacka IS NOT NULL').all().map(x => x.znacka); znacky = new Map(l.map(x => [bezDia(x), x])); }
-  const s = nazev.split(' '); for (let i = Math.min(4, s.length - 1); i > 0; i--) { const z = znacky.get(bezDia(s.slice(0, i).join(' '))); if (z) return z; }
-  return null;
+/** Totéž na Cloudflare: soubory balíku leží mezi statickými soubory aplikace. */
+export async function naplnZOdkazu(cti) {
+  const { znak, soubory } = JSON.parse(Buffer.from(await cti('verze.json')).toString());
+  return sklad.zakladZnak() === znak ? 0 : vymenZaklad(dilkyHotove(soubory, cti), znak);
 }
 /** Obnoví ceny výrobků kategorie a přidá ty, které ještě neznáme. Podobné zboží vrací Zboží.cz jen v ceně blízké vzoru. Vzor, který už nikdo neprodává
  *  (záporné číslo), cenu nemá, a tak přes něj přijde celá kategorie, 300 kusů na dotaz a nejvýš 900. Když někdo čeká na kartu, stačí první stránka. */
@@ -167,10 +143,10 @@ export async function obnovKategorii(nazev, prednost = PREDNOST.pozadi) {
     for (let od = 0; od < 900; od += 300) {
       const r = await stahniJson(`${ZBOZI}/api/v1/product/${Math.abs(Number(id))}/similar?limit=300${od ? '&offset=' + od : ''}`, undefined, { p: prednost }).catch(e => { if (e.neni) return; if (e.pauza) cas.run(k.cas, nazev); throw e; });
       const l = zPodobnych(r, '').filter(x => !videno.has(x.slug)); for (const x of l) videno.add(x.slug);
-      if (l.length) transakce(() => {
+      if (l.length) {
         for (const x of l) ulozZeSeznamu(x, nazev, ted);
         const v = od ? [] : l.slice(0, 3).map(x => x.id).filter(Boolean); if (v.length) q('UPDATE kategorie SET vzory=? WHERE nazev=?').run(JSON.stringify([...celek, ...v]), nazev);
-      });
+      }
       if (id > 0 || prednost !== PREDNOST.pozadi || !(r?.products?.length >= 300)) break;
     }
     if (videno.size) return videno.size;
@@ -179,12 +155,12 @@ export async function obnovKategorii(nazev, prednost = PREDNOST.pozadi) {
 }
 /** Seznam počítá i použité kusy, proto nepřepisuje cenu, kterou jsme nedávno přečetli přímo u výrobku. */
 function ulozZeSeznamu(x, kategorie, cas) {
-  const z = q('SELECT kat,cas,precteno,od,pokles,minrok FROM vyrobky WHERE slug=?').get(x.slug);
-  if (z?.precteno === z?.cas && z?.cas > cas - 6 * 36e5) return;
-  if (!z) { ulozVyrobek({ ...x, znacka: znackaZNazvu(x.nazev) }, kategorie, cas, null); return; }
+  const i = misto(x.slug); if (i < 0) { ulozVyrobek({ ...x, znacka: sklad.znackaZNazvu(x.nazev) }, kategorie, cas, null); return; }
+  const z = sklad.zmenyKategorie(sklad.katZ(i)).get(i);
+  if (z?.precteno && z.precteno === z.cas && z.cas > cas - 6 * 36e5) return;
   // Vyšší cena ruší slevu spočítanou z té dřívější
-  const drazsi = z.od && !(x.od <= z.od);
-  q('UPDATE vyrobky SET od=?, obchodu=?, cas=?, obrazek=coalesce(obrazek,?), hod=coalesce(?,hod), hlasu=coalesce(?,hlasu), pokles=?, minrok=? WHERE slug=?').run(x.od, x.obchodu, cas, x.obrazek, x.hodnoceni, x.hlasu, drazsi ? 0 : z.pokles, drazsi ? 0 : z.minrok, x.slug);
+  const drazsi = z?.od && !(x.od <= z.od);
+  zmen(i, { od: x.od, obchodu: x.obchodu, cas, hod: x.hodnoceni ?? undefined, hlasu: x.hlasu ?? undefined, obrazek: z && 'obrazek' in z && !z.obrazek ? x.obrazek : undefined, ...drazsi && (z.pokles || z.minrok) ? { pokles: 0, minrok: 0 } : null });
 }
 // Kategorie, na které se právě někdo dívá, obnovíme přednostně
 const chtene = new Set();
@@ -200,7 +176,7 @@ export function ucSe() {
   let znovu = 0;
   const krok = async () => {
     if (bezi) return;
-    bezi = true; await plni; fronta ??= q('SELECT 1 FROM vyrobky LIMIT 1').get() ? [] : [...SEMINKA]; // semínka jen bez základu
+    bezi = true; await plni; fronta ??= kolikZbozi() ? [] : [...SEMINKA]; // semínka jen bez základu
     try {
       // Nejvýš jeden výrobek a jedna kategorie za krok; jen regál se po spuštění načte celý najednou
       for (let x; (x = coObnovit());) { await vyrobek(x.slug, x.varianta, OBNOVA, PREDNOST.pozadi).catch(() => nejde.set(klicV(x.slug, x.varianta), Date.now())); if (!x.regal) break; }
@@ -209,26 +185,20 @@ export function ucSe() {
       if (posledni > Date.now() - 55e3) return;
       posledni = Date.now(); uklidNabidky(); uklidTrendy();
       do {
-        if (!fronta.length && !kPrecteni.length) kPrecteni = (await dlouhoNeprectene()).reverse(); // na několik hodin dopředu
+        if (!fronta.length && !kPrecteni.length) kPrecteni = dlouhoNeprectene().reverse(); // na několik hodin dopředu
         const slug = fronta.shift() ?? kPrecteni.pop();
-        if (slug) await vyrobek(slug, null, OBNOVA, PREDNOST.pozadi).then(() => navic(slug, null, PREDNOST.pozadi)).catch(() => q('UPDATE vyrobky SET precteno=? WHERE slug=?').run(Date.now(), slug));
+        if (slug) await vyrobek(slug, null, OBNOVA, PREDNOST.pozadi).then(() => navic(slug, null, PREDNOST.pozadi)).catch(() => { const i = misto(slug); if (i >= 0) zmen(i, { precteno: Date.now() }); });
       } while (fronta.length);
     } catch (e) { console.error('Učení katalogu:', e.message); } finally { bezi = false; if (znovu) { setTimeout(krok, znovu).unref(); znovu = 0; } }
   };
   setInterval(krok, 15e3).unref();
   krok();
 }
-/** Nejprodávanější výrobky, které jsme přímo četli nejdéle před týdnem. Rejstřík je podle prodejnosti seřazený, celý katalog kvůli nim neprocházíme. */
-async function dlouhoNeprectene(kolik = 300) {
-  const { bloky } = await rejstrikZbozi(), cti = q('SELECT precteno,obchodu FROM vyrobky WHERE slug=?'), nove = [], stare = []; let n = 0;
-  for (const t of bloky) {
-    for (let i = 0; i < t.length && nove.length < kolik; i = t.indexOf('\n', i) + 1) {
-      const slug = t.slice(i + 1, t.indexOf('\t', i)).replaceAll(' ', '-'), z = cti.get(slug); n++;
-      if (z?.obchodu > 0 && !(z.precteno > Date.now() - TYDEN)) (z.precteno ? stare : nove).push(slug);
-    }
-    if (nove.length >= kolik || n >= 40000) break; await new Promise(ok => setImmediate(ok));
-  }
-  return [...nove, ...stare].slice(0, kolik);
+/** Nejprodávanější výrobky, které jsme přímo četli nejdéle před týdnem. */
+function dlouhoNeprectene(kolik = 300) {
+  const nove = [], stare = [];
+  for (const i of sklad.nejprodavanejsi(20000)) { const z = sklad.zmenyKategorie(sklad.katZ(i)).get(i); if (!(z?.precteno > Date.now() - TYDEN)) (z?.precteno ? stare : nove).push(i); if (nove.length >= kolik) break; }
+  return [...nove, ...stare].slice(0, kolik).map(sklad.adresaMista);
 }
 const nejde = new Map(); let posledni = 0;
 /** Grafy zboží z úvodní stránky, na které se kliká nejčastěji, si načteme dopředu: nejvýš čtyři za krok a znovu až po třech dnech. */
@@ -257,8 +227,6 @@ function coObnovit() {
 
 const hledano = new Map();
 const STRANKA = 24;
-// Dokud živou cenu neznáme, filtruje a řadí se podle ceny ze základu
-const proFiltr = (slug, z) => ({ slug, kategorie: z?.kat ?? null, znacka: z?.znacka ?? null, od: z?.od ?? z?.odhad ?? null, obchodu: z?.obchodu ?? 0, hod: z?.hod ?? null, hlasu: z?.hlasu ?? null, pokles: z?.pokles ?? null, minrok: !!z?.minrok });
 /** Hledání podle názvu. Seřazený výsledek si chvíli pamatujeme: filtr i další strana se ptají na totéž. Našeptávači stačí pár prvních. */
 export async function hledej(dotaz, { od = 0, pocet = STRANKA, filtr = null, razeni, predem = false } = {}) {
   const klic = slova2(dotaz), par = pocet < STRANKA ? '~' + klic : klic, plati = z => z?.do > Date.now() ? z : null;
@@ -286,22 +254,29 @@ const DOST = 60, DOST_NAPOVEDA = 6;
 async function najdiVse(dotaz, napoveda) {
   const cele = rozepis(dotaz), dotazy = [cele, dotaz].filter(Boolean).map(rozeberDotaz).filter(d => d.sl.length && d.sl.join('').length > 1);
   if (!dotazy.length) throw new Chyba('Napište aspoň dva znaky.');
-  const zname = q('SELECT kat,znacka,od,odhad,obchodu,hod,hlasu,pokles,minrok FROM vyrobky WHERE slug=?'), nalez = new Map(), zaznamy = new Map(); let neuplne = false;
-  const zaznam = slug => { if (!zaznamy.has(slug)) zaznamy.set(slug, zname.get(slug) ?? null); return zaznamy.get(slug); };
-  // Rozepsaná zkratka má přednost: kdo píše „gta“, chce nejspíš hru
-  const pridej = (d, l, trest) => { const b = body(d); for (const slug of l) { const n = b(slug, zaznam(slug)) + trest - (cele && d === dotazy[0] ? 20 : 0); if (!(nalez.get(slug) <= n)) nalez.set(slug, n); } };
-  for (const d of dotazy) pridej(d, await najdiZname(d.sl), 0);
-  const prodavanych = () => { let n = 0; for (const slug of nalez.keys()) n += zaznam(slug)?.obchodu > 0; return n; };
+  // Nález má skóre a čísla pro filtr. Klíčem je místo ve skladu, u názvu jen z mapy webu jeho adresa.
+  const nalez = new Map(); let neuplne = false;
+  const pridej = (d, l, trest) => {
+    const b = body(d); sklad.nactiZmeny(l, CLOUD ? 60 : 1500);
+    // Rozepsaná zkratka má přednost: kdo píše „gta“, chce nejspíš hru
+    for (const x of l) { const klic = x.i < 0 ? x.slug : x.i, m = nalez.get(klic), z = m?.z ?? (x.i < 0 ? { slug: x.slug, neznamy: true, kategorie: null, znacka: null, od: null, obchodu: 0 } : proFiltr(x.i)), n = b(x, z) + trest - (cele && d === dotazy[0] ? 20 : 0); if (!(m?.n <= n)) nalez.set(klic, { n, z }); }
+  };
+  const koreny = sl => sl.map(w => [w, [kmen(w), ...jinak(w)]]), pamet = d => d.pamet ? d.pamet.replace(' ', '').toLowerCase() : null;
+  for (const d of dotazy) pridej(d, sklad.najdiPodleSlov(koreny(d.sl), pamet(d)), 0);
+  const prodavanych = () => { let n = 0; for (const { z } of nalez.values()) n += z.obchodu > 0; return n; };
   if (prodavanych() < (napoveda ? DOST_NAPOVEDA : DOST) && jeKatalog) {
-    const hledejVe = async (d, ss, trest) => { if (!ss.length) return; const mame = prodavanych() >= (napoveda ? 1 : 12), r = await zKatalogu(ss, napoveda ? mame ? 80 : 250 : mame ? 150 : 1200); neuplne ||= r.neuplne; pridej(d, r.l, trest); };
+    const hledejVe = async (d, ss, trest) => {
+      if (!ss.length) return; const mame = prodavanych() >= (napoveda ? 1 : 12), r = await zKatalogu(ss, napoveda ? mame ? 80 : 250 : mame ? 150 : 1200); neuplne ||= r.neuplne;
+      pridej(d, r.l.map(slug => ({ ...sklad.sedeni(slug, koreny(d.sl), pamet(d)), i: misto(slug) })), trest);
+    };
     for (const d of dotazy) await hledejVe(d, d.sl, 0);
     // Když nic nemá všechna slova, zkusíme vždy jedno vynechat
     if (!nalez.size) for (const d of dotazy) if (d.sl.length > 1) for (let i = 0; i < d.sl.length; i++) await hledejVe(d, d.sl.filter((_, j) => j !== i), 50);
-  }
+  } else if (!nalez.size) for (const d of dotazy) if (d.sl.length > 1) for (let i = 0; i < d.sl.length; i++) { const sl = d.sl.filter((_, j) => j !== i); if (sl.join('').length > 1) pridej(d, sklad.najdiPodleSlov(koreny(sl), pamet(d)).map(x => ({ ...x, tridy: x.tridy & (1 << 2 * i) - 1 | (x.tridy >> 2 * i) << 2 * i + 2 })), 50); }
   // Co teď nikdo neprodává, jen překáží. Ukážeme to, až když není nic lepšího.
   const dost = prodavanych(), jenKod = slug => dotazy.every(d => d.sl.some(w => !/\d/.test(w) && w.length < 5 && !slug.split('-').some(t => t.startsWith(w) && !/\d/.test(t.slice(w.length)))));
-  let l = [...nalez].filter(([slug]) => { const z = zaznam(slug); return !(z && !z.obchodu && dost >= 12) && !(!z && dost && jenKod(slug)); });
-  l = l.sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(([slug]) => proFiltr(slug, zaznam(slug)));
+  const l = [...nalez].filter(([, { z }]) => !(!z.neznamy && !z.obchodu && dost >= 12) && !(z.neznamy && dost && jenKod(z.slug)))
+    .sort((a, b) => a[1].n - b[1].n || (typeof a[0] === typeof b[0] ? a[0] < b[0] ? -1 : 1 : typeof a[0] === 'number' ? -1 : 1)).map(([, { z }]) => z);
   return { l: jenZnacka(l, dotaz) ? pestre(l) : l, neuplne };
 }
 /** Jak dobře výrobek sedí na dotaz; menší číslo je lepší. */
@@ -309,46 +284,36 @@ function body({ sl, pamet }) {
   // Slova dotazu, která jsou názvem známé kategorie: „sluchátka sony“ má dát sluchátka, ne baterie do nich
   // „telefon“ jsou mobilní telefony, ale ne držáky na telefon
   const vKat = (k, w) => k.startsWith(w) ? 30 : k.includes(' ' + w) && !/ (na|pro|k|ke|do|detsk|hrack)/.test(' ' + k) ? 22 : 0;
-  const katSlova = [...sl.filter(w => w.length > 4).map(kmen), ...sl.flatMap(jinak)].filter(w => nazvyKategorii().some(k => vKat(k, w)));
-  const chce = new Set(sl), kmeny = sl.map(kmen), presPamet = pamet && new RegExp(`(^|-)${pamet.replace(' ', '-?').toLowerCase()}(-|$)`);
-  return (slug, z) => {
-    const t = slug.split('-');
-    let b = t.length * 2;
-    for (const w of sl) b += t.includes(w) ? -8 : t.some(x => x.startsWith(w)) ? 3 : 5;
-    for (const x of t) if (DOPLNKY.has(x) && !chce.has(x)) b += 14;
-    if (!t.slice(0, 2).some(x => x.startsWith(kmeny[0]))) b += 4;
-    if (presPamet && !presPamet.test(slug)) b += z && z.obchodu ? 0 : 3;
+  const katSlova = [...sl.filter(w => w.length > 4).map(kmen), ...sl.flatMap(jinak)].filter(w => sklad.slovaKategorii().some(k => vKat(k, w))), kmeny = sl.map(kmen), podle = new Map();
+  // Všechno, co závisí jen na kategorii, stačí spočítat jednou
+  const oKategorii = kat => { let r = podle.get(kat); if (!r) { const k = slovaKat(kat), sedi = katSlova.length ? Math.max(...katSlova.map(w => vKat(k, w))) : 0; podle.set(kat, r = { sedi, cela: sedi && k.split(' ').every(x => sl.some(w => x.startsWith(kmen(w)))), doplnek: jeDoplnek(k, kmeny) }); } return r; };
+  return (x, z) => {
+    let b = x.slov * 2, navic = x.doplnku;
+    sl.forEach((w, i) => { const t = x.tridy >> 2 * i & 3; b += t > 1 ? -8 : t ? 3 : 5; if (t > 1 && DOPLNKY.has(w)) navic--; });
+    b += 14 * navic; if (!x.prvni) b += 4;
+    if (pamet && !x.pamet) b += z.obchodu ? 0 : 3;
+    if (z.neznamy) return b + 12;
     // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
-    const sedi = z && katSlova.length ? Math.max(...katSlova.map(w => vKat(slovaKat(z.kat), w))) : 0;
-    if (sedi) b -= sedi + Math.min(14, 2 * Math.log2(z.obchodu + 1)) + (slovaKat(z.kat).split(' ').every(x => sl.some(w => x.startsWith(kmen(w)))) ? 12 : 0);
-    if (z && jeDoplnek(slovaKat(z.kat), kmeny)) b += 14;
-    return b + (z ? z.obchodu ? -12 - Math.min(6, Math.log2(z.obchodu + 1)) : 40 : 12);
+    const { sedi, cela, doplnek } = oKategorii(z.kategorie);
+    if (sedi) b -= sedi + Math.min(14, 2 * Math.log2(z.obchodu + 1)) + (cela ? 12 : 0);
+    if (doplnek) b += 14;
+    return b + (z.obchodu ? -12 - Math.min(6, Math.log2(z.obchodu + 1)) : 40);
   };
 }
 /** Úvodní stránka: ceny výrobků na regálu, oddělení s fotkou a zboží, které prodává nejvíc obchodů. */
 export function vitrina() {
-  const v = dejVyber(), zname = q('SELECT * FROM vyrobky WHERE slug=?'), karty = l => l.map(s => zname.get(s)).filter(z => z?.obchodu > 0).map(z => naKartu(z.slug, z));
+  const v = dejVyber(), karty = l => l.map(podleAdresy).filter(z => z?.obchodu > 0).map(z => naKartu(z.slug, z));
   return { regal: REGAL.map(naRegal), oddeleni: v.oddeleni, slevy: karty(v.slevy), oblibene: karty(v.oblibene) };
 }
-// Úvodní výběr a první stránky oddělení si ukládáme i na disk, ať jsou hned po spuštění. Nové skládá na pozadí vlákno, do té doby ukazujeme minulé.
-const vlakno = vlaknoOddeleni(path.join(DATA, 'hlidac.db')), zeStavu = klic => { try { return JSON.parse(q('SELECT hodnota FROM stav WHERE klic=?').get(klic)?.hodnota ?? 'null'); } catch { return null; } };
-const doStavu = (klic, x) => q('INSERT INTO stav(klic,hodnota) VALUES(?,?) ON CONFLICT(klic) DO UPDATE SET hodnota=excluded.hodnota').run(klic, JSON.stringify(x));
-let vyber = null, vyberBezi = false;
-function dejVyber() {
-  if (!vyber?.oddeleni.length) { vyber = zeStavu('vyber'); if (!vyber?.oddeleni?.length) { vyber = slozVyber(q); if (vyber.oddeleni.length) doStavu('vyber', vyber); } }
-  if (vyber.oddeleni.length && vyber.cas < Date.now() - 15 * 60e3 && !vyberBezi) {
-    vyberBezi = true; const g = zaklad;
-    vlakno.udelej('vyber').then(v => { if (g === zaklad) doStavu('vyber', vyber = v); }).catch(e => { console.error('Úvodní výběr:', e.message); vyber.cas = Date.now(); }).finally(() => { vyberBezi = false; });
-  }
-  return vyber;
-}
-/** Základ se vyměnil, všechno předem připravené zahodíme. Číslo pozná výsledek, který se začal skládat ještě ze starého. */
-let zaklad = 0;
-function zapomenPripravene() { zaklad++; vyber = null; prvniStranky.clear(); q("DELETE FROM stav WHERE klic='vyber' OR klic LIKE 'odd:%'").run(); vlakno.zapomen(); }
+let vyber = null;
+const dejVyber = () => vyber?.verze === sklad.verze && vyber.cas > Date.now() - 15 * 60e3 ? vyber : vyber = slozVyber();
+function zapomenPripravene() { vyber = null; zapomenOddily(); hledano.clear(); slovaK.clear(); }
+/** Po novém spuštění objektu na Cloudflare: co je v paměti, může patřit minulému běhu. */
+export function zapomenVse() { sklad.nactiSklad(); zapomenPripravene(); for (const m of [mezipamet, nacitaSe, obnovujeSe, trendy, trendBezi, podobna, cislaVariant, grafy, nejde]) m.clear(); chtene.clear(); }
 /** Na regálu stojí konkrétní barva nebo velikost, a tak u ní má být její cena; než ji zjistíme, ukážeme cenu od nejlevnější varianty. */
 function naRegal(r) {
   const p = cenaUlozena(klicV(r.slug, r.varianta)); if (p) return { ...r, od: p.od ?? null, obchodu: p.obchodu ?? null, cas: p.cas, presne: true };
-  const z = q('SELECT od,odhad,obchodu,cas FROM vyrobky WHERE slug=?').get(r.slug), odhad = z?.od == null && z?.odhad && z.obchodu > 0 && odhadPlati(); return { ...r, od: z?.od ?? (odhad ? z.odhad : null), obchodu: z?.obchodu ?? null, cas: null, presne: !r.varianta && !odhad, odhad: odhad ? true : undefined };
+  const z = podleAdresy(r.slug), odhad = z?.od == null && z?.odhad && z.obchodu > 0 && odhadPlati(); return { ...r, od: z?.od ?? (odhad ? z.odhad : null), obchodu: z?.obchodu ?? null, cas: null, presne: !r.varianta && !odhad, odhad: odhad ? true : undefined };
 }
 const poctyKategorii = () => dejVyber().pocty;
 /** Všechny kategorie po odděleních, od největší. */
@@ -357,43 +322,22 @@ export function kategorie() {
   for (const { kat, n } of poctyKategorii()) { const s = podle.get(oddeleniPro(kat)?.id); if (s) { s.pocet += n; s.kategorie.push([kat, n]); } }
   return { oddeleni: [...podle.values()].filter(s => s.pocet) };
 }
-const PREDEM = 240, prvniStranky = new Map(), skladaSe = new Map();
-/** Uložená stránka z minulého běhu. Jiná verze aplikace ji mohla uložit v jiném tvaru, takovou složíme znovu. */
-const ulozena = id => { const z = zeStavu('odd:' + id); return z?.slugy && Object.keys(RADIT).every(r => z.razene?.[r]) ? z : null; };
-function slozStranku(id) {
-  let p = skladaSe.get(id); if (p) return p;
-  const g = zaklad; p = vlakno.udelej('zaklad', { odd: id, pocet: PREDEM, razeni: Object.keys(RADIT) }).then(o => { if (g === zaklad && o.vse) { prvniStranky.set(id, o); doStavu('odd:' + id, o); } return o; }).finally(() => skladaSe.delete(id));
-  p.catch(e => console.error('Oddělení:', e.message)); skladaSe.set(id, p); return p;
-}
-/** Oddělení bez filtru otevírá skoro každý, proto ho máme složené předem. Starší než hodina ukážeme hned a na pozadí složíme nové. */
-function prvniStranka(id) {
-  const z = prvniStranky.get(id) ?? ulozena(id); if (!z) return slozStranku(id);
-  prvniStranky.set(id, z); if (z.cas < Date.now() - 36e5) slozStranku(id).catch(() => {});
-  return z;
-}
-/** Po spuštění připraví oddělení, která ještě složená nejsou. */
-export async function pripravOddeleni() { for (const { id } of dejVyber().oddeleni) if (!(prvniStranky.has(id) || ulozena(id))) await slozStranku(id).catch(() => {}); }
+/** Po spuštění domácí verze složí oddělení dopředu, ať se i to první otevře hned. */
+export async function pripravOddeleni() { for (const { id } of dejVyber().oddeleni) { stranka(id, { pocet: 1 }); await new Promise(ok => setImmediate(ok)); } }
 /** Výrobky jednoho oddělení, které už ze Zboží.cz známe. */
 export async function vOddeleni(id, { od = 0, filtr = null, razeni = '', strucne = false, predem = false } = {}) {
   if (!ODDELENI.some(o => o.id === id)) throw new Chyba('Takové oddělení nemáme.', 404);
-  const f = uprav(filtr), voleb = kolik(f), prvni = await prvniStranka(id), hotova = !voleb && od + STRANKA <= PREDEM, samaKategorie = voleb > 0 && voleb === f.kategorie.length;
-  // Od největší, ať pořadí zboží nezávisí na tom, co člověk zaškrtl dřív
-  if (f.kategorie.length > 1) { const mista = new Map(prvni.moznosti.kategorie.map((k, i) => [k.nazev, i])); f.kategorie.sort((a, b) => (mista.get(a) ?? 1e9) - (mista.get(b) ?? 1e9)); }
-  let o = prvni; if (!hotova) { o = await vlakno.udelej('stranka', { odd: id, filtr: f, razeni, od, pocet: 3 * STRANKA, samaKategorie }); if (o.castecne) o = { ...prvni, ...o, moznosti: { ...o.moznosti, kategorie: [...prvni.moznosti.kategorie, ...o.moznosti.kategorie.filter(k => !k.pocet)] } }; }
-  const slugy = hotova ? (RADIT[razeni] ? o.razene[razeni] : o.slugy).slice(od, od + 3 * STRANKA) : o.slugy, kat = q('SELECT kat FROM vyrobky WHERE slug=?'), vysledky = slugy.slice(0, STRANKA).map(slug => dnesni({ slug }));
-  if (!predem) chci(slugy.map(s => ({ kategorie: kat.get(s)?.kat })));
+  const o = stranka(id, { filtr: uprav(filtr), razeni, od, pocet: 3 * STRANKA }), vysledky = o.mista.slice(0, STRANKA).map(i => dnesni({ i }));
+  if (!predem) chci(o.mista.map(i => ({ kategorie: proFiltr(i).kategorie })));
   if (strucne) return { vysledky };
-  // Kdo oddělení otevřel, nejspíš bude filtrovat nebo řadit. Seznam si k tomu vlákno připraví, až odpověď odejde.
-  if (hotova && !od) setTimeout(() => { if (vlakno.volne()) vlakno.udelej('priprav', { odd: id }).catch(() => {}); }, 300).unref();
-  return { vse: o.vse, celkem: hotova ? o.vse : o.celkem, vysledky, moznosti: o.moznosti, ukazky: od ? undefined : o.ukazky };
+  return { vse: o.vse, celkem: o.celkem, vysledky, moznosti: o.moznosti, ukazky: od ? undefined : o.ukazky };
 }
-const dnesni = x => naKartu(x.slug, q('SELECT * FROM vyrobky WHERE slug=?').get(x.slug) ?? null);
+const dnesni = x => { const z = x.i >= 0 ? zaznam(x.i) : podleAdresy(x.slug); return naKartu(z?.slug ?? x.slug, z); };
 const naKartu = (slug, z) => ({ ...presna(slug, z), ...z?.od == null && z?.odhad && z.obchodu > 0 && !z.precteno && odhadPlati() ? { od: z.odhad, obchodu: z.obchodu, presne: false, odhad: true } : null });
 const presna = (slug, z) => ({ kategorie: z?.kat ?? null, odd: jineOddeleni(z?.kat), slug, nazev: z?.nazev ?? nazevZ(slug), obrazek: z?.obrazek ?? null, od: z?.od ?? null, cas: z?.od == null ? null : z.cas, presne: z?.od == null || z.precteno === z.cas ? undefined : false, obchodu: z?.obchodu && z.od == null ? null : z?.obchodu ?? null, pokles: z?.pokles || null, minrok: !!z?.minrok, hod: z?.hod ?? null, hlasu: z?.hlasu ?? null });
 
 const haler = x => x > 0 ? Math.round(x) / 100 : null;
 const logo = s => { try { const u = new URL(s); return u.protocol === 'https:' && /\.sdn\.cz$/.test(u.hostname) ? u.href : null; } catch { return null; } };
-export const obrazek = (s, r = 350) => { try { const u = new URL(s, 'https://x'); return u.protocol === 'https:' && /\.sdn\.cz$/.test(u.hostname) ? `${u.origin}${u.pathname}?fl=res%2C${r}%2C${r}%2C1%7Cwebp%2C80` : null; } catch { return null; } };
 /** Kategorie pro našeptávač. */
 export function kategoriePro(dotaz) {
   const w = slova(dotaz); if (!w.length) return [];
@@ -491,87 +435,12 @@ export function overSlug(slug, varianta) {
 export const upresniVarianty = (slug, varianty) => varianty.map(v => { const z = cenaUlozena(v.slug ? klicV(v.slug) : klicV(slug, v.kod)); return z?.od && z.cas > Date.now() - DEN ? { ...v, od: z.od } : v; });
 export const adresa = (slug, varianta) => `${ZBOZI}/vyrobek/${slug}/${varianta ? `?varianta=${varianta}` : ''}`;
 const adresaApi = (slug, varianta) => `${ZBOZI}/api/v3/product/${slug}/?${varianta ? `productVariant=${varianta}&` : ''}limitTopOffers=1&limitCheapOffers=-1&filterFields=$all$`;
-let rejstrik = null, rejstrikStavi = null, nazvyKat = null; const pribylo = new Map();
-export const zapomenRejstrik = () => { rejstrik = rejstrikStavi = null; hledano.clear(); };
-/** Názvy kategorií bez opakování. Skáče po indexu, celý katalog kvůli nim nečte. */
-const vsechnyKategorie = () => q('WITH RECURSIVE t(k) AS (SELECT min(kat) FROM vyrobky UNION ALL SELECT (SELECT min(kat) FROM vyrobky WHERE kat>t.k) FROM t WHERE t.k IS NOT NULL) SELECT k FROM t WHERE k IS NOT NULL').all().map(x => x.k);
-const nazvyKategorii = () => nazvyKat ??= [...new Set(vsechnyKategorie().map(slova2))];
-/** Rejstřík pro hledání je dlouhý text, řádek na výrobek a nahoře ty, které prodává nejvíc obchodů: „ slova adresy⇥ slova kategorie“.
- *  Statisíce samostatných řetězců by zabraly několikrát víc paměti a prohledávaly by se pomaleji. Čte se jen z indexu, tabulka se kvůli němu neprochází. */
-async function postavRejstrik() {
-  pribylo.clear(); nazvyKat = null;
-  // Názvy, které říkají něco jiného než adresa. Bývá jich pár.
-  db.exec("CREATE INDEX IF NOT EXISTS i_hledani ON vyrobky(slug) WHERE hledani<>''");
-  const jine = new Map(q("SELECT slug,hledani FROM vyrobky WHERE hledani<>''").all().map(x => [x.slug, x.hledani])), podle = new Map();
-  // Řádky jedné kategorie se stejným počtem obchodů hned spojíme, statisíce krátkých řetězců se v paměti nesejdou
-  const pridej = (l, kat) => {
-    const k = kat ? ' ' + slova2(kat) : ''; let kus = [];
-    l.forEach(({ slug, obchodu }, i) => { kus.push(` ${slug.replaceAll('-', ' ')}\t${k}${jine.get(slug) ?? ''}\n`); if (l[i + 1]?.obchodu !== obchodu) { (podle.get(obchodu) ?? podle.set(obchodu, []).get(obchodu)).push(kus.join('')); kus = []; } });
-  };
-  const cti = q('SELECT slug,obchodu FROM vyrobky WHERE kat=? ORDER BY obchodu'), oddych = () => new Promise(ok => setImmediate(ok));
-  pridej(q('SELECT slug,obchodu FROM vyrobky WHERE kat IS NULL').all(), null);
-  for (const kat of vsechnyKategorie()) { pridej(cti.all(kat), kat); await oddych(); }
-  // Text je rozdělený na bloky a u každého víme, jaké začátky slov v něm určitě nejsou. Hledání pak většinu bloků vůbec nečte.
-  const bloky = [], znaky = []; let t = performance.now();
-  for (const o of [...podle.keys()].sort((a, b) => b - a)) {
-    const s = podle.get(o).join(''); podle.delete(o);
-    for (let i = 0; i < s.length;) {
-      const k = i + BLOK >= s.length ? s.length : s.indexOf('\n', i + BLOK) + 1, b = s.slice(i, k); i = k; bloky.push(b); znaky.push(zacatkySlov(b));
-      if (performance.now() - t > 8) { await oddych(); t = performance.now(); }
-    }
-  }
-  return rejstrik = { bloky, znaky, cas: Date.now() };
-}
-const BLOK = 16000, BITU = 1 << 14;
-/** Otisk začátku slova: tři, nebo u delších pět písmen od daného místa. */
-const zamichej = h => (h ^ h >>> 13) & BITU - 1;
-const otisk = (s, i, n) => { let h = 7; for (let k = 0; k < n; k++) h = Math.imul(h, 31) + s.charCodeAt(i + k) | 0; return zamichej(h); };
-function zacatkySlov(b) {
-  const z = new Uint8Array(BITU >> 3);
-  for (let i = 0, n = b.length - 6; i < n; i++) {
-    if (b.charCodeAt(i) !== 32) continue;
-    let h = Math.imul(Math.imul(Math.imul(7, 31) + b.charCodeAt(i + 1) | 0, 31) + b.charCodeAt(i + 2) | 0, 31) + b.charCodeAt(i + 3) | 0, o = zamichej(h); z[o >> 3] |= 1 << (o & 7);
-    h = Math.imul(Math.imul(h, 31) + b.charCodeAt(i + 4) | 0, 31) + b.charCodeAt(i + 5) | 0; o = zamichej(h); z[o >> 3] |= 1 << (o & 7);
-  }
-  return z;
-}
-/** Rejstřík se staví na pozadí, spuštění aplikace na něj nečeká. */
-const rejstrikVcas = () => { Promise.resolve(rejstrikZbozi()).catch(e => console.error('Rejstřík:', e.message)); };
-function rejstrikZbozi() {
-  if (!rejstrik || rejstrik.cas < Date.now() - DEN || pribylo.size > 5000) { if (!rejstrikStavi) { const p = rejstrikStavi = postavRejstrik().finally(() => { if (rejstrikStavi === p) rejstrikStavi = null; }); } if (!rejstrik) return rejstrikStavi; rejstrikStavi.catch(e => console.error('Rejstřík:', e.message)); }
-  return rejstrik;
-}
-/** Nejvýš 1 500 známých výrobků, jejichž název nebo kategorie obsahuje začátky všech slov; nejdřív ty, které prodává nejvíc obchodů. */
-async function najdiZname(sl) {
-  const h = sl.map(w => [kmen(w), ...jinak(w)].map(k => ' ' + k)), ma = (t, x) => x.length > 1 ? x.some(y => t.includes(y)) : t.includes(x[0]), { bloky, znaky } = await rejstrikZbozi(), ven = [], jsou = new Set();
-  for (const [slug, r] of pribylo) if (h.every(x => ma(r, x))) { ven.push(slug); jsou.add(slug); }
-  // Bloky procházíme podle nejdelšího slova, to bývá nejvzácnější; ostatní ověříme jen na řádcích, kde je
-  const hlavni = h.reduce((a, b) => Math.min(...b.map(x => x.length)) > Math.min(...a.map(x => x.length)) ? b : a), jine = h.filter(x => x !== hlavni);
-  // Slova o jednom a dvou písmenech jsou skoro všude, podle těch bloky nevybíráme
-  const slovaH = hlavni.map(x => x.slice(1)), sita = h.filter(x => x.every(y => y.length > 3)).map(x => x.map(y => otisk(y, 1, y.length > 5 ? 5 : 3)));
-  for (let b = 0; b < bloky.length && ven.length < 1500; b++) {
-    const z = znaky[b]; if (!sita.every(x => x.some(o => z[o >> 3] & 1 << (o & 7)))) continue;
-    const t = bloky[b], nalezy = [];
-    // Hledáme slovo bez mezery před ním a tu ověříme zvlášť: mezer je v textu tolik, že by hledání několikrát zpomalily
-    for (const slovo of slovaH) for (let i = t.indexOf(slovo); i >= 0;) {
-      if (t.charCodeAt(i - 1) !== 32) { i = t.indexOf(slovo, i + 1); continue; }
-      const zac = t.lastIndexOf('\n', i) + 1, kon = t.indexOf('\n', i);
-      if (!jine.length || jine.every(x => ma(t.slice(zac, kon), x))) nalezy.push(zac);
-      i = t.indexOf(slovo, kon);
-    }
-    if (hlavni.length > 1) nalezy.sort((x, y) => x - y);
-    let pred = -1; for (const zac of nalezy) { if (ven.length >= 1500) break; if (zac === pred) continue; pred = zac; const slug = t.slice(zac + 1, t.indexOf('\t', zac)).replaceAll(' ', '-'); if (!jsou.has(slug)) ven.push(slug); }
-  }
-  return ven;
-}
 /** Číslo výrobku pro vývoj ceny. Má-li varianty, uložíme ho záporné: seznam mívá číslo jiné varianty, než která se otevře. */
 const cisloSVariantami = p => { const id = Number(p.id) || null; return id && (p.varianty?.length || p.maVarianty) ? -id : id; };
-/** Uloží, co o výrobku víme. Do „hledani“ patří jen slova názvu, která nejsou v adrese; kategorie se bere z „kat“. */
+/** Uloží, co jsme o výrobku přečetli. */
 function ulozVyrobek(p, kategorie, cas, precteno) {
-  const n = slova2(p.nazev); if (nazvyKat && !nazvyKat.includes(slova2(kategorie))) nazvyKat = null; if (p.znacka) znacky?.set(bezDia(p.znacka), p.znacka);
-  if (rejstrik || rejstrikStavi) pribylo.set(p.slug, ` ${n} ${slova2(kategorie)}`);
-  return q('INSERT INTO vyrobky(slug,nazev,obrazek,od,obchodu,hledani,kategorie,cas,precteno,kat,znacka,hod,hlasu,cislo) VALUES(?,?,?,?,?,?,\'\',?,?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET nazev=excluded.nazev,obrazek=excluded.obrazek,od=excluded.od,obchodu=excluded.obchodu,hledani=excluded.hledani,kategorie=\'\',kat=excluded.kat,cas=excluded.cas,precteno=coalesce(excluded.precteno,precteno),znacka=coalesce(excluded.znacka,znacka),hod=coalesce(excluded.hod,hod),hlasu=coalesce(excluded.hlasu,hlasu),cislo=coalesce(excluded.cislo,cislo)')
-    .run(p.slug, p.nazev, p.obrazek, p.od, p.obchodu, n.replaceAll(' ', '-') === p.slug ? '' : ' ' + n, cas, precteno, kategorie, p.znacka ?? null, p.hodnoceni ?? null, p.hlasu || null, cisloSVariantami(p));
+  const i = misto(p.slug), z = { nazev: p.nazev, obrazek: p.obrazek, od: p.od, obchodu: p.obchodu ?? 0, kat: kategorie, cas, precteno: precteno ?? undefined, znacka: p.znacka ?? undefined, hod: p.hodnoceni ?? undefined, hlasu: p.hlasu || undefined, cislo: cisloSVariantami(p) ?? undefined };
+  return i < 0 ? sklad.pridej({ slug: p.slug, ...z }) : zmen(i, z);
 }
 
 /** Přečte výrobek. Starší ceny (nejvýš třídenní) vrátí hned s příznakem „stare“ a na pozadí načte nové. */
@@ -582,6 +451,8 @@ export async function vyrobek(slug, varianta = null, cerstve = CERSTVE, prednost
   if (m && cerstve === CERSTVE && m.cas > Date.now() - 3 * DEN) { nacti(k, slug, varianta, prednost).catch(() => {}); return { ...await m.p, stare: true }; }
   return nacti(k, slug, varianta, prednost);
 }
+/** Výrobek, který už neexistuje, nesmí v seznamech zůstat se starou cenou. */
+const vyrad = (slug, cas) => { const i = misto(slug); if (i >= 0) zmen(i, { obchodu: 0, od: null, precteno: cas }); };
 const nacitaSe = new Map();
 const povys = (k, p) => { const n = nacitaSe.get(k); if (n && n.poradi.p < p) { n.poradi.p = p; popozen(); } };
 /** Stáhne výrobek; když ho Zboží.cz mezitím přejmenovalo nebo zrušilo variantu, dojde až k tomu dnešnímu. */
@@ -603,19 +474,17 @@ function nacti(k, slug, varianta, prednost = PREDNOST.clovek) {
   if (!stary) mezipamet.set(k, z);
   return p.then(r => {
     Object.assign(z, { ceka: false, cas: r.cas, od: r.od, obchodu: r.obchodu });
-    transakce(() => {
-      const pred = varianta ? null : q('SELECT od,pokles,minrok FROM vyrobky WHERE slug=?').get(r.slug);
-      // Karta výrobku ukazuje výchozí variantu, cena jiné varianty ji proto nesmí přepsat
-      if (!varianta || !q('SELECT 1 FROM vyrobky WHERE slug=? AND precteno IS NOT NULL').get(r.slug)) ulozVyrobek(r, r.kategorie, r.cas, varianta ? null : r.cas);
-      // Pod starým jménem už výrobek nenabízíme, prodává se pod novým
-      if (r.slug !== slug) q('UPDATE vyrobky SET obchodu=0, od=NULL, precteno=? WHERE slug=?').run(r.cas, slug);
-      // Slevu jsme počítali z jiné ceny: po zdražení ji hned zrušíme a z nové ceny ji spočítáme znovu
-      if (pred?.od && pred.od !== r.od && (pred.pokles || pred.minrok)) {
-        if (!(r.od < pred.od)) q('UPDATE vyrobky SET pokles=0, minrok=0 WHERE slug=?').run(r.slug);
-        setTimeout(() => vyvojCeny(slug, null, PREDNOST.pozadi).catch(() => {}), 1000).unref();
-      }
-      naDisk(k, r);
-    });
+    const m = misto(r.slug), pred = m < 0 ? null : zaznam(m);
+    // Karta výrobku ukazuje výchozí variantu, cena jiné varianty ji proto nesmí přepsat
+    if (!varianta || !pred?.precteno) ulozVyrobek(r, r.kategorie, r.cas, varianta ? null : r.cas);
+    // Pod starým jménem už výrobek nenabízíme, prodává se pod novým
+    if (r.slug !== slug) vyrad(slug, r.cas);
+    // Slevu jsme počítali z jiné ceny: po zdražení ji hned zrušíme a z nové ceny ji spočítáme znovu
+    if (!varianta && pred?.od && pred.od !== r.od && (pred.pokles || pred.minrok)) {
+      if (!(r.od < pred.od)) zmen(m, { pokles: 0, minrok: 0 });
+      setTimeout(() => vyvojCeny(slug, null, PREDNOST.pozadi).catch(() => {}), 1000).unref();
+    }
+    naDisk(k, r);
     mezipamet.delete(k); mezipamet.set(k, z);
     if (!varianta && r.varianta) mezipamet.set(klicV(slug, r.varianta), z);
     for (const v of r.varianty) if (v.id) cislaVariant.set(v.slug ? klicV(v.slug) : klicV(slug, v.kod), v.id); while (cislaVariant.size > 2e4) cislaVariant.delete(cislaVariant.keys().next().value);
@@ -624,7 +493,7 @@ function nacti(k, slug, varianta, prednost = PREDNOST.clovek) {
   }, e => {
     if (!stary) mezipamet.delete(k);
     // Zrušený výrobek nesmí v seznamech zůstat se starou cenou
-    if (e.neni && !varianta) { q('UPDATE vyrobky SET obchodu=0, od=NULL, precteno=? WHERE slug=?').run(Date.now(), slug); q('DELETE FROM nabidky WHERE klic=?').run(PODOBA + k); mezipamet.delete(k); }
+    if (e.neni && !varianta) { vyrad(slug, Date.now()); q('DELETE FROM nabidky WHERE klic=?').run(PODOBA + k); mezipamet.delete(k); }
     throw e;
   }).finally(() => nacitaSe.delete(k));
 }
@@ -633,7 +502,7 @@ const obnovujeSe = new Map();
 /** Cena na kartě. Jedním dotazem obnovíme celou kategorii, takže sousední karty mají cenu taky. Seznam ale počítá i použité kusy,
  *  proto si karta potom řekne ještě o přesné ověření. Když chce mít Zboží.cz klid, zůstane cena, kterou známe. */
 export async function cenaKarty(slug, varianta, presne = false) {
-  const karta = () => q('SELECT * FROM vyrobky WHERE slug=?').get(slug), z = karta(); let zeSeznamu = null;
+  const karta = () => podleAdresy(slug), z = karta(); let zeSeznamu = null;
   try {
     if (!presne && !varianta && z?.kat) {
       const cerstva = z => z.cas > Date.now() - KARTA && z.obchodu != null, k = q('SELECT cas FROM kategorie WHERE nazev=?').get(z.kat);
@@ -676,12 +545,12 @@ const cislaVariant = new Map();
  *  u ostatních se počká, která varianta se otevře. Když historie není, vrátí null. */
 export async function vyvojCeny(slug, varianta = null, prednost = PREDNOST.clovek) {
   overSlug(slug, varianta);
-  const z = varianta ? null : q('SELECT cislo,od,odhad FROM vyrobky WHERE slug=?').get(kam(slug)), znama = cislaVariant.get(klicV(slug, varianta)), jiste = znama ?? (z?.cislo > 0 ? z.cislo : null);
+  const z = varianta ? null : podleAdresy(kam(slug)), znama = cislaVariant.get(klicV(slug, varianta)), jiste = znama ?? (z?.cislo > 0 ? z.cislo : null);
   const predem = jiste ?? (z?.cislo ? -z.cislo : null), ceka = predem ? Promise.resolve(trend(predem, prednost)) : null; ceka?.catch(() => {});
   const poNabidkach = (async () => {
     const r = await vyrobek(slug, varianta, CERSTVE, prednost), id = Number(r.id); if (!r.od || !id) return null;
     const historie = zTrendu({ pricePoints: await (id === predem ? ceka : trend(id, prednost)) }, r.od);
-    if (historie) { const v = shrnuti(historie, r.od); q('UPDATE vyrobky SET pokles=?, minrok=? WHERE slug=? AND od=?').run(v.pokles, v.minimum ? 1 : 0, r.slug, r.od); }
+    if (historie) { const v = shrnuti(historie, r.od); const i = misto(r.slug); if (i >= 0 && zaznam(i).od === r.od) zmen(i, { pokles: v.pokles, minrok: v.minimum ? 1 : 0 }); }
     return historie;
   })();
   if (!jiste) return poNabidkach;
@@ -697,7 +566,7 @@ export async function podobne(slug, varianta = null, prednost = PREDNOST.karta) 
   const p = stahniJson(`${ZBOZI}/api/v1/product/${Number(r.id)}/similar?limit=24`, undefined, { p: Math.min(prednost, PREDNOST.karta) }).then(x => {
     const l = zPodobnych(x, r.slug);
     // Co jsme nedávno přečetli přímo, víme přesněji: seznam podobných počítá i použité kusy a kategorii neuvádí
-    transakce(() => { for (const x of l) ulozZeSeznamu(x, r.kategorie, r.cas); }); return l;
+    for (const x of l) ulozZeSeznamu(x, r.kategorie, r.cas); return l;
   }).catch(() => { podobna.delete(k); return []; }); // výpadek neukládáme
   podobna.set(k, { p, cas: Date.now() }); while (podobna.size > 1500) podobna.delete(podobna.keys().next().value);
   return p;
@@ -713,7 +582,6 @@ export function shrnuti({ body }, od, now = Date.now()) {
   const a = analyza(h, { now }), drive = body.map(b => b[1]);
   return { pokles: a.druh === 'skutecna' ? Math.round(a.pokles) : 0, minimum: now - body[0][0] > 60 * DEN && od < Math.min(...drive) * 1.0001 && od < Math.max(...drive) * .97 };
 }
-const slova2 = s => (bezDia(s).match(/[a-z0-9]+/g) ?? []).join(' ');
 const slovaK = new Map(), slovaKat = k => { let s = slovaK.get(k); if (s === undefined) slovaK.set(k, s = slova2(k ?? '')); return s; };
 
 /** Cena pro hlídání: nejlevnější nová nabídka napříč obchody. */

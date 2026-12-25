@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { db, q, historie, transakce } from './db.js';
 import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
-import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, pripravOddeleni, ucSe, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni } from './katalog.js';
+import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, pripravOddeleni, ucSe, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni, kolikZbozi } from './katalog.js';
 import { odkaz, odkazHned } from './obchody.js';
 import { recenze } from './recenze.js';
 import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
@@ -478,7 +478,7 @@ export const server = http.createServer(async (req, res) => {
 
 // Doma počkáme, až bude nové zboží přidané, ať ho první otevřená stránka už ukáže
 if (DOMA && process.env.KATALOG !== '0') await naplnZaklad().catch(e => console.error('Základní výrobky:', e.message));
-export const kolikZbozi = () => vitrina().oddeleni.reduce((s, o) => s + o.pocet, 0);
+export { kolikZbozi };
 const PORT = Number(process.env.PORT ?? 3000);
 server.keepAliveTimeout = 65e3; server.headersTimeout = 66e3; // tunel si spojení drží otevřená; kdybychom je po pěti vteřinách zavírali, navazoval by je pořád znovu
 server.listen(PORT, () => { console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`); zabalPredem().then(() => process.env.KATALOG !== '0' && pripravOddeleni()).catch(e => console.error('Příprava po spuštění:', e.message)); });

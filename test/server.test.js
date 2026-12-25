@@ -269,13 +269,13 @@ test('tlačítko do obchodu: výrobek ve výsledcích hledání, jinak první v�
   assert.equal(nahradni({ web: 'https://a.cz' }, n).druh, 'prvni');
 });
 test('karta drží cenu výchozí varianty a přesně načtené údaje', async () => {
-  const z = slug => db.prepare('SELECT od,obchodu,kat FROM vyrobky WHERE slug=?').get(slug);
+  const { podleAdresy: z, zmen, najdi } = await import('../server/zbozi.js');
   const { vyrobek, navic } = await import('../server/katalog.js'), puvodni = nej;
   nej = 5000; await vyrobek('zkouska-karty');
   assert.equal(z('zkouska-karty').od, 5000);
   nej = 4200; assert.equal((await vyrobek('zkouska-karty', 'velka')).od, 4200);
   assert.equal(z('zkouska-karty').od, 5000, 'cena varianty nesmí přepsat kartu');
-  nej = 5000; await vyrobek('lg-abc', null, 0); db.prepare('UPDATE vyrobky SET kat=? WHERE slug=?').run('Sušičky', 'lg-abc');
+  nej = 5000; await vyrobek('lg-abc', null, 0); zmen(najdi('lg-abc'), { kat: 'Sušičky' });
   await navic('zkouska-karty');
   assert.equal(z('lg-abc').od, 5000, 'seznam podobných nesmí přepsat přečtenou cenu'); assert.equal(z('lg-abc').kat, 'Sušičky');
   nej = puvodni;
@@ -314,28 +314,28 @@ test('vývoj ceny: nečeká na podobné zboží, přežije výpadek i restart a 
   assert.equal((await A('POST', 'historie', { slug: '../x' })).s, 404); assert.equal((await klient()('POST', 'historie', { slug: 'bosch-wan-28' })).s, 401);
 });
 test('vývoj ceny: zboží bez variant má graf dřív než nabídky, zboží s variantami počká na tu správnou', async () => {
-  const { vyvojCeny } = await import('../server/katalog.js');
-  for (const [slug, cislo] of [['pomaly-jeden', 7], ['pomaly-varianty', -999], ['pomaly-omyl', 999]]) db.prepare("INSERT INTO vyrobky(slug,nazev,hledani,cislo,cas) VALUES(?,?,'',?,1)").run(slug, slug, cislo);
+  const { vyvojCeny } = await import('../server/katalog.js'), { pridej } = await import('../server/zbozi.js');
+  for (const [slug, cislo] of [['pomaly-jeden', 7], ['pomaly-varianty', -999], ['pomaly-omyl', 999]]) pridej({ slug, nazev: slug, cislo, cas: 1 });
   nabidkyPomaleho = 0; assert.ok((await vyvojCeny('pomaly-jeden')).body.length > 1); assert.equal(nabidkyPomaleho, 0, 'na nabídky se nečeká');
   nabidkyPomaleho = 0; assert.ok((await vyvojCeny('pomaly-varianty')).body.length > 1); assert.equal(nabidkyPomaleho, 1, 'číslo ze seznamu může patřit jiné variantě');
   nabidkyPomaleho = 0; assert.ok((await vyvojCeny('pomaly-omyl')).body.length > 1, 'když číslo nesedí, graf dodá výrobek sám');
 });
 test('obnova kategorie přes vyřazený výrobek projde všechny stránky, kvůli kartě jen první', async () => {
-  const { obnovKategorii } = await import('../server/katalog.js'), { PREDNOST } = await import('../server/stahni.js');
+  const { obnovKategorii } = await import('../server/katalog.js'), { PREDNOST } = await import('../server/stahni.js'), sklad = await import('../server/zbozi.js');
   db.prepare("INSERT INTO kategorie(nazev,vzory) VALUES('Celky','[-99,8]')").run();
   assert.equal(await obnovKategorii('Celky'), 319); assert.deepEqual(strankyKategorie.splice(0), ['limit=300', 'limit=300&offset=300']);
-  assert.equal(db.prepare("SELECT count(*) n FROM vyrobky WHERE kat='Celky'").get().n, 319);
-  assert.equal(db.prepare("SELECT od FROM vyrobky WHERE slug='celek-0'").get().od, 10, 'opakovaná varianta cenu nepřepíše');
+  assert.equal(sklad.vKategorii(sklad.cisloKategorie('Celky')).nove.length, 319);
+  assert.equal(sklad.podleAdresy('celek-0').od, 10, 'opakovaná varianta cenu nepřepíše');
   assert.deepEqual(JSON.parse(db.prepare("SELECT vzory FROM kategorie WHERE nazev='Celky'").get().vzory), [-99, 5000, 5001, 5002]);
   assert.equal(await obnovKategorii('Celky', PREDNOST.karta), 300); assert.deepEqual(strankyKategorie.splice(0), ['limit=300']);
-  db.exec("DELETE FROM vyrobky WHERE kat='Celky'; DELETE FROM kategorie WHERE nazev='Celky'");
+  for (const i of sklad.vKategorii(sklad.cisloKategorie('Celky')).nove) sklad.zmen(i, { obchodu: 0, od: null }); db.exec("DELETE FROM kategorie WHERE nazev='Celky'");
 });
 test('přejmenovaný výrobek a zrušená varianta se načtou, hlídka ale cizí cenu nevezme', async () => {
   const { vyrobek, cenaVyrobku } = await import('../server/katalog.js');
   const r = await vyrobek('stare-jmeno');
   assert.deepEqual([r.slug, r.od], ['nove-jmeno', nej]);
   assert.equal(db.prepare('SELECT na FROM presuny WHERE slug=?').get('stare-jmeno').na, 'nove-jmeno');
-  assert.equal(db.prepare('SELECT od FROM vyrobky WHERE slug=?').get('nove-jmeno').od, nej);
+  assert.equal((await import('../server/zbozi.js')).podleAdresy('nove-jmeno').od, nej);
   const v = await A('POST', 'vyrobek', { slug: 's-variantou', varianta: 'zrusena' });
   assert.deepEqual([v.s, v.d.varianta, v.d.url], [200, 'modra', O + '/vyrobek/s-variantou/?varianta=modra']);
   await assert.rejects(cenaVyrobku('s-variantou', 'zrusena'), /neprodává/);
@@ -357,17 +357,17 @@ test('ceny přežijí restart, starší se ukážou hned a na pozadí se ověř�
   nej = puvodni;
 });
 test('sleva spočítaná ze staré ceny po zdražení zmizí', async () => {
-  const { vyrobek } = await import('../server/katalog.js'), puvodni = nej;
-  nej = 4000; await vyrobek('zdrazi'); db.prepare('UPDATE vyrobky SET pokles=30, minrok=1 WHERE slug=?').run('zdrazi');
+  const { vyrobek } = await import('../server/katalog.js'), sklad = await import('../server/zbozi.js'), puvodni = nej;
+  nej = 4000; await vyrobek('zdrazi'); const i = sklad.najdi('zdrazi'); sklad.zmen(i, { pokles: 30, minrok: 1 }); assert.ok(sklad.zlevnene().includes(i));
   nej = 5000; await vyrobek('zdrazi', null, 0);
-  assert.deepEqual({ ...db.prepare('SELECT od,pokles,minrok FROM vyrobky WHERE slug=?').get('zdrazi') }, { od: 5000, pokles: 0, minrok: 0 });
+  const { od, pokles, minrok } = sklad.zaznam(i); assert.deepEqual({ od, pokles, minrok }, { od: 5000, pokles: 0, minrok: 0 }); assert.ok(!sklad.zlevnene().includes(i));
   nej = puvodni;
 });
 test('zrušený výrobek zmizí ze seznamů', async () => {
-  const { vyrobek } = await import('../server/katalog.js');
-  db.prepare("INSERT INTO vyrobky(slug,nazev,od,obchodu,hledani,cas) VALUES('neni-uz','X',100,5,' x',1)").run();
+  const { vyrobek } = await import('../server/katalog.js'), { pridej, podleAdresy } = await import('../server/zbozi.js');
+  pridej({ slug: 'neni-uz', nazev: 'X', od: 100, obchodu: 5, cas: 1 });
   await assert.rejects(vyrobek('neni-uz'), /neexistuje/);
-  assert.equal(db.prepare("SELECT obchodu FROM vyrobky WHERE slug='neni-uz'").get().obchodu, 0);
+  assert.equal(podleAdresy('neni-uz').obchodu, 0);
 });
 test('hlídané zboží se při otevření aplikace ověří', async () => {
   const puvodni = nej; nej = 5000;
@@ -380,9 +380,9 @@ test('hlídané zboží se při otevření aplikace ověří', async () => {
   assert.equal((await A('DELETE', 'hlidky/' + w.id)).s, 200); nej = puvodni;
 });
 test('kategorie: jeden dotaz obnoví ceny celého seznamu a přidá nové zboží', async () => {
-  const { obnovKategorii, vyrobek, hledej } = await import('../server/katalog.js'), z = s => ({ ...db.prepare('SELECT od,obchodu,kat,znacka,hod,pokles,cas,precteno FROM vyrobky WHERE slug=?').get(s) }), puvodni = nej;
+  const { obnovKategorii, vyrobek, hledej } = await import('../server/katalog.js'), { podleAdresy: z, pridej } = await import('../server/zbozi.js'), puvodni = nej;
   db.prepare("INSERT INTO kategorie(nazev,vzory) VALUES('Sušičky','[404,8]')").run();
-  nej = 5000; await vyrobek('presny', null, 0); const v = db.prepare('INSERT INTO vyrobky(slug,nazev,od,obchodu,hledani,cas,precteno,pokles) VALUES(?,?,?,3,?,1,1,20)'); v.run('zlevnil', 'Zlevnil', 900, ' x'); v.run('zdrazil', 'Zdražil', 900, ' x');
+  nej = 5000; await vyrobek('presny', null, 0); for (const [slug, nazev] of [['zlevnil', 'Zlevnil'], ['zdrazil', 'Zdražil']]) pridej({ slug, nazev, od: 900, obchodu: 3, cas: 1, precteno: 1, pokles: 20 });
   assert.equal(await obnovKategorii('Sušičky'), 4);
   const n = z('susicka-bosch-nova'); assert.deepEqual([n.od, n.obchodu, n.kat, n.znacka, n.hod], [8000, 12, 'Sušičky', 'Bosch', 95]);
   assert.equal(z('presny').od, 5000, 'přesně přečtenou cenu seznam nepřepíše');
@@ -404,15 +404,13 @@ test('když Zboží.cz řekne dost, karty počkají a výrobek dostane srozumite
   assert.equal((await cenaKarty('pauza-1')).od, nej);
 });
 test('hledání: zkratka se rozepíše a neprodávané zboží nepřekáží', async () => {
-  const { hledej } = await import('../server/katalog.js'), vloz = (slug, nazev, obchodu, kat = 'Hry') => db.prepare('INSERT OR REPLACE INTO vyrobky(slug,nazev,od,obchodu,hledani,kategorie,kat,cas) VALUES(?,?,100,?,?,?,?,1)').run(slug, nazev, obchodu, ' ' + slug.replaceAll('-', ' ') + ' ' + kat.toLowerCase(), kat.toLowerCase(), kat);
+  const { hledej } = await import('../server/katalog.js'), sklad = await import('../server/zbozi.js'), vloz = (slug, nazev, obchodu, kat = 'Hry') => sklad.pridej({ slug, nazev, od: 100, obchodu, kat, cas: 1 });
   vloz('grand-theft-auto-vi-ps5', 'Grand Theft Auto VI PS5', 5); vloz('grand-theft-auto-v-ps5', 'Grand Theft Auto V PS5', 9); vloz('stihl-gta-26', 'Stihl GTA 26', 9, 'Pily');
-  (await import('../server/katalog.js')).zapomenRejstrik();
   assert.deepEqual((await hledej('gta')).vysledky.map(x => x.slug).slice(0, 3), ['grand-theft-auto-v-ps5', 'grand-theft-auto-vi-ps5', 'stihl-gta-26']);
   assert.equal((await hledej('GTA 6')).vysledky[0].slug, 'grand-theft-auto-vi-ps5');
   for (let i = 0; i < 14; i++) vloz('lampa-model-' + i, 'Lampa ' + i, i < 13 ? 3 : 0, 'Lampy');
-  (await import('../server/katalog.js')).zapomenRejstrik();
   assert.equal((await hledej('lampa')).vse, 13);
-  db.exec("DELETE FROM vyrobky WHERE slug LIKE 'lampa-model-%' OR slug LIKE 'grand-theft%' OR slug='stihl-gta-26'");
+  for (const s of ['grand-theft-auto-vi-ps5', 'grand-theft-auto-v-ps5', 'stihl-gta-26', ...Array.from({ length: 14 }, (_, i) => 'lampa-model-' + i)]) sklad.zmen(sklad.najdi(s), { obchodu: 0, od: null });
 });
 test('fronta: otevřený výrobek předběhne ceny karet', async () => {
   const { stahniJson, PREDNOST } = await import('../server/stahni.js'), poradi = [], c = (n, p) => stahniJson(`${O}/api/v3/product/f${n}/`, undefined, { p }).then(() => poradi.push(n));

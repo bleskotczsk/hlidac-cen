@@ -167,48 +167,51 @@ test('nový server pozná zboží hned po spuštění, ale staré ceny neukazuje
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
-test('základ po řádcích doplní jen neznámé zboží a kategorii zařadí podle svého oddělení', () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-radky-')), soubor = path.join(data, 'z.json');
+test('nový základ přidá zboží, ale přečtené ceny a výrobky navíc zůstanou i po výměně a restartu', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-radky-')), soubor = path.join(data, 'z.json'), url = f => JSON.stringify(new URL(f, import.meta.url).href);
+  const pust = kod => JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', `const k = await import(${url('../server/katalog.js')}), s = await import(${url('../server/zbozi.js')}), { db } = await import(${url('../server/db.js')}), Z = ${JSON.stringify(soubor)}; ${kod}`], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
   try {
     // 1 200 výrobků na vlastních řádcích, takže se čtou na tři kousky; „Šupiny“ podle názvu nikam nepatří
     const radek = i => JSON.stringify([i === 8 ? 0 : `vec-${i}`, i % 2 ? `Zubatka žlutá ${i}` : `Bosch pračka ${i}`, i % 2, 3, 'd48.sdn.cz/x.jpg', 100 + i, i % 2 ? 0 : 1, 5000 + i]);
-    fs.writeFileSync(soubor, `{"cas":${Date.now()},\n"kategorie":["Pračky","Šupiny"],\n"oddeleni":[0,"dilna"],\n"vzory":[[1],[2]],\n"znacky":["Bosch"],\n"vyrobky":[\n${Array.from({ length: 1200 }, (_, i) => radek(i)).join(',\n')}\n]}\n`);
-    const kod = `const k = await import(${JSON.stringify(new URL('../server/katalog.js', import.meta.url).href)}), { db } = await import(${JSON.stringify(new URL('../server/db.js', import.meta.url).href)});
-      db.exec("INSERT INTO vyrobky(slug,nazev,hledani,kat,od,obchodu,cas) VALUES('vec-7','Moje zubatka',' moje zubatka','Jiná',55,9,1)"); db.exec("INSERT INTO vyrobky(slug,nazev,hledani,kategorie,kat,obchodu,cas) VALUES('bosch-pracka-8','Bosch pračka 8',' bosch pracka 8 pracky','pracky','Pračky',2,1)");
-      const n = await k.naplnZaklad(${JSON.stringify(soubor)}), h = await k.hledej('zubatka 1199'), mimo = (await k.hledej('pračka 1198')).vysledky[0];
-      console.log(JSON.stringify({ n, h: h.vysledky[0], mimo, zn: db.prepare("SELECT znacka FROM vyrobky WHERE slug='vec-1198'").get().znacka, stary: db.prepare("SELECT nazev,od,odhad FROM vyrobky WHERE slug='vec-7'").get(), ulozene: db.prepare("SELECT slug,hledani,kategorie,cislo FROM vyrobky WHERE slug IN ('vec-7','bosch-pracka-8') ORDER BY slug").all(), moje: (await k.hledej('moje zubatka')).vysledky[0].slug, kat: k.kategorie(), nas: ['supin', 'supinami', 'xyz'].map(d => k.kategoriePro(d).map(x => x.nazev + ' ' + x.oddeleni)), odd: [k.jineOddeleni('Šupiny'), k.jineOddeleni('Pračky')], filtr: (await k.vOddeleni('dilna', { filtr: { kategorie: ['Šupiny'] } })).celkem }));`;
-    const r = JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', kod], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
-    assert.equal(r.n, 1198); assert.equal(r.moje, 'vec-7');
-    // Kde název říká totéž co adresa, slova podruhé neukládáme; vlastní název zůstane
-    assert.deepEqual(r.ulozene, [{ slug: 'bosch-pracka-8', hledani: '', kategorie: '', cislo: 5008 }, { slug: 'vec-7', hledani: ' moje zubatka', kategorie: '', cislo: 5007 }]);
-    assert.deepEqual(r.stary, { nazev: 'Moje zubatka', od: 55, odhad: 107 });
-    assert.deepEqual([r.h.slug, r.h.odd, r.mimo.slug, r.zn, r.mimo.odd], ['vec-1199', 'dilna', 'vec-1198', 'Bosch', undefined]);
-    assert.deepEqual(r.kat, { oddeleni: [{ id: 'domacnost', pocet: 600, kategorie: [['Pračky', 600]] }, { id: 'dilna', pocet: 599, kategorie: [['Šupiny', 599]] }] });
-    assert.deepEqual(r.odd, ['dilna', null]); assert.deepEqual(r.nas, [['Šupiny dilna'], [], []]); assert.equal(r.filtr, 599);
+    const zapis = (kolik, od = 0) => fs.writeFileSync(soubor, `{"cas":${Date.now()},\n"kategorie":["Pračky","Šupiny"],\n"oddeleni":[0,"dilna"],\n"vzory":[[1],[2]],\n"znacky":["Bosch"],\n"vyrobky":[\n${Array.from({ length: kolik }, (_, i) => radek(i + od)).join(',\n')}\n]}\n`);
+    // Databáze z verze 27 měla celý katalog po řádcích; co server nikdy nečetl (cas 0), se nepřenáší
+    zapis(1200);
+    const r = pust(`db.exec("CREATE TABLE vyrobky(slug TEXT PRIMARY KEY, nazev TEXT NOT NULL, obrazek TEXT, od REAL, obchodu INTEGER NOT NULL DEFAULT 0, hledani TEXT NOT NULL, kategorie TEXT NOT NULL DEFAULT '', cas INTEGER NOT NULL, precteno INTEGER, kat TEXT, pokles REAL, minrok INTEGER, znacka TEXT, hod REAL, hlasu INTEGER, odhad REAL, cislo INTEGER) WITHOUT ROWID");
+      const v = db.prepare('INSERT INTO vyrobky(slug,nazev,hledani,kat,od,obchodu,cas,precteno,pokles) VALUES(?,?,?,?,?,?,?,?,?)'); v.run('vec-7', 'Zubatka žlutá 7', '', 'Šupiny', 55.5, 9, 5, 5, 30); v.run('moje-vec', 'Moje věc', '', 'Jiná', 77, 4, 6, null, null); v.run('stary-odhad', 'Starý odhad', '', 'Jiná', null, 4, 0, null, null);
+      const n = await k.naplnZaklad(Z), h = (await k.hledej('zubatka 1199')).vysledky[0], mimo = (await k.hledej('pračka 1198')).vysledky[0], tabulka = db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='vyrobky'").get().n;
+      console.log(JSON.stringify({ n, tabulka, h, mimo, z: s.podleAdresy('vec-7'), moje: s.podleAdresy('moje-vec'), stary: s.podleAdresy('stary-odhad'), slevy: s.zlevnene().map(s.adresaMista), nulty: s.podleAdresy('bosch-pracka-8').cislo, kat: k.kategorie(), nas: ['supin', 'supinami', 'xyz'].map(d => k.kategoriePro(d).map(x => x.nazev + ' ' + x.oddeleni)), odd: [k.jineOddeleni('Šupiny'), k.jineOddeleni('Pračky')], filtr: (await k.vOddeleni('dilna', { filtr: { kategorie: ['Šupiny'] } })).celkem }));`);
+    assert.deepEqual([r.n, r.tabulka, r.stary, r.nulty, r.slevy], [1201, 0, null, 5008, ['vec-7']]);
+    assert.deepEqual([r.z.od, r.z.obchodu, r.z.odhad, r.z.precteno, r.z.pokles, r.z.kat], [55.5, 9, 107, 5, 30, 'Šupiny']); assert.deepEqual([r.moje.od, r.moje.nazev, r.moje.kat], [77, 'Moje věc', 'Jiná']);
+    assert.deepEqual([r.h.slug, r.h.odd, r.h.odhad, r.mimo.slug, r.mimo.odd, r.mimo.obrazek], ['vec-1199', 'dilna', true, 'vec-1198', undefined, 'https://d48.sdn.cz/x.jpg?fl=res%2C350%2C350%2C1%7Cwebp%2C80']);
+    assert.deepEqual(r.kat, { oddeleni: [{ id: 'domacnost', pocet: 600, kategorie: [['Pračky', 600]] }, { id: 'dilna', pocet: 600, kategorie: [['Šupiny', 600]] }] });
+    assert.deepEqual(r.odd, ['dilna', null]); assert.deepEqual(r.nas, [['Šupiny dilna'], [], []]); assert.equal(r.filtr, 600);
+    // Po restartu je všechno na místě a nový základ čísla míst posune: ceny musí zůstat u svých výrobků
+    const p = pust(`const pred = [k.kolikZbozi(), s.podleAdresy('vec-7').od, (await k.hledej('moje věc')).vysledky[0]?.slug]; s.zmen(s.najdi('vec-9'), { od: 9, obchodu: 200, cas: 9 }); s.pridej({ slug: 'vec-1300', nazev: 'Zubatka nová', kat: 'Úplně nová', od: 13, obchodu: 1, cas: 13 }); s.ulozZmeny(); console.log(JSON.stringify({ pred, znovu: await k.naplnZaklad(Z) }));`);
+    assert.deepEqual(p, { pred: [1201, 55.5, 'moje-vec'], znovu: 0 });
+    zapis(1400, 5);
+    const d = pust(`const n = await k.naplnZaklad(Z), x = a => { const z = s.podleAdresy(a); return z && [z.nazev, z.od, z.obchodu, z.cas]; }; console.log(JSON.stringify({ n, l: ['vec-7', 'vec-9', 'vec-1300', 'moje-vec', 'vec-3'].map(x), novych: db.prepare('SELECT count(*) n FROM nove').get().n, balik: db.prepare('SELECT count(DISTINCT id/10000000) n FROM balik').get().n, prvni: (await k.vOddeleni('dilna', { razeni: 'obchody' })).vysledky[0].slug }));`);
+    assert.deepEqual(d, { n: 199, l: [['Zubatka žlutá 7', 55.5, 9, 5], ['Zubatka žlutá 9', 9, 200, 9], ['Bosch pračka 1300', 13, 1, 13], ['Moje věc', 77, 4, 6], null], novych: 1, balik: 1, prvni: 'vec-9' });
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
-test('oddělení se skládá předem ve vlastním vlákně a vychází stejně jako přímý výpočet', () => {
+test('oddělení počítané ze sloupců vychází stejně jako filtr v prohlížeči', () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-oddil-')), url = f => JSON.stringify(new URL(f, import.meta.url).href), S = ['nejlevnejsi', 'nejdrazsi', 'obchody', 'slevy', 'hodnoceni'];
-  const pust = kod => JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', `const k = await import(${url('../server/katalog.js')}), { db } = await import(${url('../server/db.js')}), F = await import(${url('../public/filtr.js')}); ${kod}`], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
+  const pust = kod => JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', `const k = await import(${url('../server/katalog.js')}), s = await import(${url('../server/zbozi.js')}), F = await import(${url('../public/filtr.js')}); ${kod}`], { env: { ...process.env, DATA_DIR: data }, encoding: 'utf8' }));
   try {
-    const r = pust(`const vloz = db.prepare('INSERT INTO vyrobky(slug,nazev,hledani,kat,znacka,od,obchodu,hod,hlasu,pokles,cas) VALUES(?,?,?,?,?,?,?,?,?,?,?)'), K = ['Pračky', 'Vysavače', 'Žehličky'], ted = Date.now(), vse = [];
-      for (let i = 0; i < 900; i++) { const x = { slug: 'stroj-' + i, kategorie: K[i % 3], znacka: ['Bosch', 'LG', 'AEG'][i % 5 % 3], od: 1000 + i * 37 % 991 * 10, obchodu: 1 + i * 7 % 40, hod: 60 + i % 40, hlasu: i % 60, pokles: i % 9 ? null : 5 + i % 30, minrok: false }; vse.push(x); vloz.run(x.slug, 'Stroj ' + i, ' stroj ' + i, x.kategorie, x.znacka, x.od, x.obchodu, x.hod, x.hlasu, x.pokles, ted); }
+    const r = pust(`const K = ['Pračky', 'Vysavače', 'Žehličky'], ted = Date.now(), vse = [];
+      for (let i = 0; i < 900; i++) { const x = { slug: 'stroj-' + i, kategorie: K[i % 3], znacka: ['Bosch', 'LG', 'AEG'][i % 5 % 3], od: 1000 + i * 37 % 991 * 10, obchodu: 1 + i * 7 % 40, hod: 60 + i % 40, hlasu: i % 60, pokles: i % 9 ? null : 5 + i % 30, minrok: false }; vse.push(x); s.pridej({ ...x, nazev: 'Stroj ' + i, kat: x.kategorie, minrok: i % 7 ? 0 : 1, cas: ted }); x.minrok = !(i % 7); }
       const o = await k.vOddeleni('domacnost'), shoda = [];
-      for (const filtr of [null, { kategorie: ['Pračky'] }, { kategorie: ['Vysavače', 'Neznámá'] }, { znacky: ['LG'], od: 3000 }]) for (const razeni of ${JSON.stringify(S)}) for (const od of [0, 24]) {
-        const poradi = F.pestre(vse.slice().sort((a, b) => b.obchodu - a.obchodu || (a.slug < b.slug ? -1 : 1))), v = F.vyfiltruj(poradi, filtr, razeni), s = await k.vOddeleni('domacnost', { filtr, razeni, od });
+      for (const filtr of [null, { kategorie: ['Pračky'] }, { kategorie: ['Vysavače', 'Neznámá'] }, { znacky: ['lg'], od: 3000 }, { od: 2000, do: 6000, hodnoceni: 80, obchodu: 10 }, { sleva: true, minrok: true }]) for (const razeni of ${JSON.stringify(S)}) for (const od of [0, 24]) {
+        const poradi = F.pestre(vse.slice().sort((a, b) => b.obchodu - a.obchodu || (a.slug < b.slug ? -1 : 1))), v = F.vyfiltruj(poradi, filtr, razeni), o = await k.vOddeleni('domacnost', { filtr, razeni, od });
         const cena = l => l.map(x => [x.od, x.obchodu, x.hod, x.pokles ?? 0][{ nejlevnejsi: 0, nejdrazsi: 0, obchody: 1, hodnoceni: 2, slevy: 3 }[razeni]]);
-        shoda.push(s.celkem === v.l.length && s.vse === 900 && JSON.stringify(cena(s.vysledky)) === JSON.stringify(cena(v.l.slice(od, od + 24)))); }
+        shoda.push(o.celkem === v.l.length && o.vse === 900 && JSON.stringify(cena(o.vysledky)) === JSON.stringify(cena(v.l.slice(od, od + 24))) && JSON.stringify(o.moznosti) === JSON.stringify(v.moznosti)); }
       const nez = (await k.vOddeleni('domacnost', { filtr: { kategorie: ['Neznámá'] } })).moznosti.kategorie, strucne = await k.vOddeleni('domacnost', { strucne: true });
       let chyba = ''; try { await k.vOddeleni('nesmysl'); } catch (e) { chyba = e.message; }
-      const ulozeno = JSON.parse(db.prepare("SELECT hodnota FROM stav WHERE klic='odd:domacnost'").get().hodnota); delete ulozeno.razene; db.prepare("UPDATE stav SET hodnota=? WHERE klic='odd:domacnost'").run(JSON.stringify(ulozeno));
       console.log(JSON.stringify({ shoda, vse: o.vse, prvni: o.vysledky.length, nez, strucne: Object.keys(strucne), chyba }));`);
-    assert.ok(r.shoda.length === 40 && r.shoda.every(Boolean), JSON.stringify(r.shoda)); assert.deepEqual([r.vse, r.prvni], [900, 24]);
+    assert.ok(r.shoda.length === 60 && r.shoda.every(Boolean), JSON.stringify(r.shoda)); assert.deepEqual([r.vse, r.prvni], [900, 24]);
     // Zvolená kategorie, která v oddělení není, musí ve filtru zůstat, jinak by nešla odškrtnout
     assert.deepEqual(r.nez.map(x => [x.nazev, x.pocet]).sort(), [['Neznámá', 0], ['Pračky', 300], ['Vysavače', 300], ['Žehličky', 300]]);
     assert.deepEqual(r.strucne, ['vysledky']); assert.match(r.chyba, /nemáme/);
-    // Uložená stránka v jiném tvaru (z jiné verze aplikace) se složí znovu
-    assert.equal(pust(`console.log(JSON.stringify((await k.vOddeleni('domacnost', { razeni: 'nejlevnejsi' })).vysledky.length));`), 24);
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
