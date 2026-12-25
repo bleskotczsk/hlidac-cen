@@ -19,7 +19,7 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Zveřejnění přes Cloudflare Tunnel | Majitel potvrdil, že funguje |
 | Verze 21 až 24: oprava načítání cen (MacBook Pro), recenze, rychlejší fotky a graf, nová verze se na webu ukáže hned | Poslané. Majitel po verzi 23 poslal snímek, na kterém odkaz „Přečíst recenze“ chybí: prohlížeč mu ukazoval starou stránku. Verze 24 to řeší, **potvrzené to zatím nemá** |
 | Verze 25: stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, majitel ji výslovně nepotvrdil |
-| Verze 26: graf ceny se ukáže dřív než nabídky, katalog má 442 696 výrobků v 1 757 kategoriích | **Rozpracovaná**, majiteli ještě neodešla. Sbírá se do ní další zboží |
+| Verze 26: graf ceny se ukáže dřív než nabídky, katalog má 777 507 výrobků v 3 112 kategoriích | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Vyzkoušená z rozbaleného ZIPu i přechodem z dat verzí 24 a 25, ale ne na Windows |
 | Tempo dotazů na Zboží.cz | **K rozhodnutí**, viz „Rizika“ |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
 | `PROVOZOVATEL` a `KONTAKT` na stránce `/soukromi` | Vyplňuje majitel, není ověřeno |
@@ -64,7 +64,7 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/extract.js` | Čte cenu z libovolné stránky obchodu |
 | `server/oznam.js` | E-maily, push, veřejná adresa aplikace |
 | `server/soukromi.js` | Stránka o osobních údajích |
-| `server/zaklad.json.br` | Výchozích 442 696 výrobků (zabalené), aby aplikace nezačínala prázdná |
+| `server/zaklad.json.br` | Výchozích 777 507 výrobků (zabalené), aby aplikace nezačínala prázdná |
 | `public/app.js` | Celé rozhraní, bez frameworku |
 | `public/oddeleni.js` | Oddělení a zařazení kategorií podle názvu, zboží na regálu |
 | `public/filtr.js` | Filtry a řazení. Sdílí je server i prohlížeč |
@@ -133,10 +133,10 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 
 ## Výchozí katalog `server/zaklad.json.br`
 
-442 696 výrobků v 1 757 kategoriích, sebraných 24. a 25. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 7 sekund a databáze má pak asi 145 MB. Server si vezme 240 až 400 MB paměti, takže na nejmenší servery zdarma (512 MB) se už nevejde.
+777 507 výrobků v 3 112 kategoriích, sebraných 24. a 25. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 12 sekund a databáze má pak asi 245 MB. Server si vezme 350 až 600 MB paměti, takže na nejmenší servery zdarma (512 MB) se už nevejde.
 
 **Tvar souboru**
-- Je to JSON zabalený metodou brotli (rozbalený má 56 MB, zabalený 16 MB). Rozbalíte ho v Node: `zlib.brotliDecompressSync(fs.readFileSync('server/zaklad.json.br'))`.
+- Je to JSON zabalený metodou brotli (rozbalený má 98 MB, zabalený 27 MB). Rozbalíte ho v Node: `zlib.brotliDecompressSync(fs.readFileSync('server/zaklad.json.br'))`.
 - Výrobek je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, číslo výrobku, hodnocení, počet hlasů]`. Adresa 0 znamená „název bez diakritiky a s pomlčkami“, tak ji má skoro všechno zboží. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné, nula je bez značky. Číslo výrobku je záporné, když má varianty nebo to nevíme (viz „Na co si dát pozor“).
 - `oddeleni` je stejně dlouhé jako `kategorie` a říká, kam kategorie patří, když to z názvu nejde poznat. Nula znamená „podle názvu“. Opravit špatné zařazení jde tady, bez zásahu do kódu.
 - `vzory` jsou čísla výrobků, přes které se obnovují ceny kategorie (`obnovKategorii`). Záporné číslo je výrobek, který už nikdo neprodává: přes něj přijde celá kategorie, až 900 kusů na tři dotazy. Kladná čísla jsou nejžádanější kusy, ty vrátí jen zboží v podobné ceně a slouží jako záloha.
@@ -144,7 +144,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 - Orientační ceny („asi“) se ukazují jen týden od data v `cas`, tedy do 1. 1. 2027. Potom karta čeká na skutečnou cenu.
 - GitHub nepřijme soubor nad 100 MB, místa je tedy ještě dost.
 
-**Co v něm je:** jen zboží s fotkou a cenou. 20 % prodává jediný obchod. Vynechané je erotické a intimní zboží, tabák, alkohol, léky, pyrotechnika, střelné zbraně a prostředky k sebeobraně. Lovecké nože, mačety a harpuny v něm jsou.
+**Co v něm je:** jen zboží s fotkou a cenou. 21 % prodává jediný obchod. Vynechané je erotické a intimní zboží, tabák, alkohol, léky, pyrotechnika, střelné zbraně a prostředky k sebeobraně. Lovecké nože, mačety a harpuny v něm jsou.
 
 **Jak se sbíral**
 1. Z mapy webu Zboží.cz (`sitemap`) se vzaly kategorie a u každé pár výrobků.
@@ -153,7 +153,7 @@ Data jsou ve dvou databázích SQLite. `hlidac.db` obsahuje účty, hlídané zb
 4. **Nejlepší cesta je výrobek, který už nikdo neprodává.** Nemá cenu, takže `similar` nic neomezí a vrátí celou kategorii. V mapě webu je takových výrobků asi polovina.
 5. Z kategorií nad 900 kusů se zbytek získá přes výrobky z různých cenových pásem a přes `/api/v1/product/{číslo}/similarBrand?limit=300`, které vrátí zboží téže značky v kategorii.
 
-Sběr ještě běží, katalog je průběžný. Cíl je asi 777 tisíc výrobků.
+**Co ještě zbývá:** živého zboží je na Zboží.cz odhadem 1,5 milionu, máme tedy asi polovinu. Neúplné jsou hlavně kategorie nad 900 kusů. Dalších asi 1 650 adres kategorií z mapy webu jsme neotevřeli, část z nich jsou ale staré názvy bez zboží. Výnos ke konci klesl z 60 až 85 nových výrobků na dotaz na 5 až 20, další kolo by proto trvalo výrazně déle.
 
 `robots.txt` rozhraní `/api/` povoluje, ale **adresy s `cena-od=` a `cena-do=` zakazuje**, proto se ceny nikdy nezadávají v dotazu. Tempo bylo jeden dotaz za 1,1 sekundy a prošlo bez odmítnutí. Dříve přišlo odmítnutí (429) krátce po zrychlení na 3 za sekundu. **Víc než jeden za sekundu už nezkoušejte a při prvním odmítnutí přestaňte.**
 

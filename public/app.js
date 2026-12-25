@@ -571,7 +571,7 @@ async function hledani() {
     po: m => {
       const s = m.stav, nic = !m.vse; u = m.ukazka; cesky = m.cesky ?? cesky;
       const l = u ? [nic ? t`V ukázce „${q}“ není.` + ' ' + t('Zkuste třeba iPhone, Samsung, pračka, lednice, sluchátka nebo Lego.') : u.opraveno ? t`Hledali jsme „${u.opraveno}“.` : u.priblizne && t`V ukázce „${q}“ není, tohle je nejblíž.`]
-        : [nic ? t('Nic jsme nenašli. Zkuste značku a model, třeba „Bosch Serie 6“.') : m.vse >= 600 && t('Nalezeno přes 600 výrobků. Přidejte značku nebo model.'), s.bezi ? t`Katalog zboží se právě připravuje (${s.celkem ? Math.round(s.hotovo / s.celkem * 100) : 0} %), výsledky zatím nejsou úplné.` : !s.pripraven && t('Katalog zboží ještě není připravený.')];
+        : [nic ? t('Nic jsme nenašli. Zkuste značku a model, třeba „Bosch Serie 6“.') : m.vse >= 600 && t('Nalezeno přes 600 výrobků. Přidejte značku nebo model.'), s.bezi ? t`Katalog zboží se právě připravuje (${s.celkem ? Math.round(s.hotovo / s.celkem * 100) : 0} %), výsledky zatím nejsou úplné.` : nic && !s.pripraven && t('Katalog zboží ještě není připravený.')];
       const e = $('#stav'), zprava = l.filter(Boolean).join(' '); e.hidden = !zprava; e.textContent = zprava;
       // Málo výsledků doplníme podobným zbožím
       const mam = new Set(m.vysledky.map(v => v.slug)), p = m.vysledky.length < 12 && !kolik(m.filtr) ? (m.podobne ?? []).filter(v => !mam.has(v.slug)) : [];
