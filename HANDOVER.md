@@ -59,7 +59,10 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/index.js` | HTTP server, API, přihlášení, limity pokusů, hlavičky |
 | `server/katalog.js` | Zboží.cz: hledání, výrobek, ceny karet, oddělení, obnova kategorií, plnění ze `zaklad.json.br` |
 | `server/db.js` | Databáze `hlidac.db` a její úpravy při nové verzi |
-| `server/oddily.js` | Samostatné vlákno, které skládá, filtruje a řadí oddělení a úvodní výběr |
+| `server/zbozi.js` | Sklad zboží: základní katalog a nad ním přečtené ceny a nové výrobky, hledání podle slov |
+| `server/balik.js` | Úsporný tvar katalogu, „balík“: jak se staví a čte |
+| `server/stavba.js` | Samostatné vlákno, které po aktualizaci doma balík postaví |
+| `server/oddily.js` | Skládá, filtruje a řadí oddělení a úvodní výběr |
 | `server/ctenar.js` | Samostatné vlákno, které čte velký katalog názvů |
 | `server/stahni.js` | Veškeré stahování: fronta, rozestupy, `robots.txt`, zákaz adres vnitřní sítě |
 | `server/kontrola.js` | Plánovač hlídaných cen, každou minutu projde, co je na řadě |
@@ -129,8 +132,8 @@ Stejný server jako doma, jen zabalený jinak. Rozdíly v kódu jsou podmíněn�
   - `soubor()` v `server/index.js` proto připisuje k adresám skriptů a stylů značku verze (`app.js?v=25-…`). Nové skripty volejte zápisem `'./nazev.js'`, jinak ji nedostanou.
   - API posílá značku v hlavičce `x-web`. Otevřená stránka podle ní pozná novou verzi a při nejbližším přechodu se načte znovu.
 - **Zboží.cz odpovídá i kódem 204** (prázdná odpověď), třeba na recenze výrobku, u kterého jsou jen hvězdičky. `stahni.js` pak vyhodí chybu s `prazdne: true` a volající ji musí ošetřit.
-- **Katalog je velký, nečtěte ho najednou.** Dotaz přes celou tabulku `vyrobky` zdrží celý web, protože SQLite běží v hlavním vlákně. Oddělení a úvodní výběr proto skládá vlákno (`server/oddily.js`) a hledá se v textu rozděleném na bloky (`rejstrikZbozi`): malá mapa začátků slov u každého řekne, které bloky jde přeskočit.
-- **Graf nečeká na nabídky** (`vyvojCeny` v `server/katalog.js`). Vývoj ceny se stahuje podle čísla výrobku ve sloupci `cislo`. Kladné číslo je jisté a graf se pošle hned. **Záporné znamená, že výrobek má varianty nebo to nevíme:** seznam totiž uvádí číslo jedné z variant, a to nemusí být ta, která se otevře. Graf se pak pošle, až se číslo ověří podle nabídek. Kdyby se znaménko ignorovalo, ukázal by se u zboží graf jiné velikosti nebo barvy.
+- **Katalog je velký, nečtěte ho najednou.** V databázi leží jako stovky dílků (tabulka `balik`), v paměti je jen pár čísel na výrobek: cena, obchody, hodnocení, kategorie, značka. Hledání, filtry a řazení čtou jen tato čísla a názvy a fotky se berou, až když jsou vidět. Výrobek se pozná podle „místa“, tedy pořadí v balíku. S novým katalogem se místa změní, trvale proto ukládejte adresu výrobku, nikdy místo.
+- **Graf nečeká na nabídky** (`vyvojCeny` v `server/katalog.js`). Vývoj ceny se stahuje podle čísla výrobku (poslední číslo výrobku v katalogu). Kladné číslo je jisté a graf se pošle hned. **Záporné znamená, že výrobek má varianty nebo to nevíme:** seznam totiž uvádí číslo jedné z variant, a to nemusí být ta, která se otevře. Graf se pak pošle, až se číslo ověří podle nabídek. Kdyby se znaménko ignorovalo, ukázal by se u zboží graf jiné velikosti nebo barvy.
 - **Fronta dotazů** (`server/stahni.js`) drží pro Zboží.cz nejvýš 4 odeslané dotazy v libovolné sekundě. Karty a práce na pozadí smí zabrat nejvýš dva naráz, aby výrobek a graf, na které někdo čeká, nestály za nimi.
 - **`net.BlockList` míchá IPv4 a IPv6.** Rozsah `::1/64` zachytí i všechny adresy IPv4, to byla příčina téže chyby. Každý druh adres musí mít vlastní seznam.
 - **Hlavičce `CF-Connecting-IP` se věří jen u spojení z tohoto počítače** a jen ve veřejném režimu. Jinak by šlo obejít limity pokusů.
@@ -153,7 +156,7 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 
 Čím to je a co při úpravách nerozbít:
 
-- **První stránky oddělení jsou připravené předem**, i se začátky všech řazení, a leží v tabulce `stav` pod klíči `odd:…`. Obnovují se po hodině. Když změníte jejich tvar, upravte i kontrolu v `ulozena()`, jinak by se četly uložené ze staré verze.
+- **První oddělení se skládají dopředu** hned po spuštění (`pripravOddeleni`) a hotové výběry zůstávají deset minut v paměti (`server/oddily.js`).
 - **Stránka začíná z uložené kopie.** `sw.js` vrátí `/` hned z paměti prohlížeče a `app.js` vykreslí minulou úvodní stránku z `localStorage` (`hc-domu`). Čerstvá data se jen dopíšou. Kopie se maže při odhlášení a zrušení účtu, a kdyby se do ní přidávaly další údaje, patří o tom zmínka do `server/soukromi.js`.
 - **Novou verzi pozná stránka z hlavičky `x-web`**, smaže uloženou kopii (`obnovStranku`) a jednou se načte znovu. Vyzkoušejte to při každé změně `sw.js`, chyba by lidi nechala na staré verzi.
 - **Oddělení a hledání se načítají dopředu** už při najetí, dotyku nebo krátké pauze v psaní (`vypisDopredu`). Takový dotaz má `predem: true` a server kvůli němu nestahuje ceny ze Zboží.cz.
