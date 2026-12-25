@@ -1,4 +1,4 @@
-import { q, historie, transakce } from './db.js';
+import { q, historie, transakce, priProbuzeni } from './db.js';
 import { stahni, Chyba } from './stahni.js';
 import { vytahni } from './extract.js';
 import { cenaVyrobku, zAdresy } from './katalog.js';
@@ -51,7 +51,7 @@ export async function zapisCenu(id, cena, { rucne = false, now = Date.now() } = 
   return stav;
 }
 
-const bezi = new Map();
+const bezi = new Map(); priProbuzeni(() => bezi.clear());
 export function zkontroluj(p) {
   if (!bezi.has(p.id)) bezi.set(p.id, proved(p).finally(() => bezi.delete(p.id)));
   return bezi.get(p.id);
@@ -75,14 +75,14 @@ export function spustPlanovac() {
   // Verze 20 doma omylem odmítala všechny adresy a kontroly kvůli tomu odkládala až o dny. Takové položky zkontrolujeme hned.
   q("UPDATE polozky SET dalsi=?, chyba=NULL, chyb=0 WHERE chyba='Tuhle adresu nelze sledovat.' AND dalsi IS NOT NULL").run(Date.now());
   let zaneprazdnen = false;
-  const kolo = async () => {
-    if (zaneprazdnen) return;
-    zaneprazdnen = true;
-    try {
-      for (const t of ['relace', 'zarizeni', 'kody']) q(`DELETE FROM ${t} WHERE plati<?`).run(Date.now() - (t === 'kody' ? HOD : 0));
-      await Promise.all(q("SELECT * FROM polozky WHERE dalsi<=? AND zdroj<>'let' ORDER BY dalsi LIMIT 100").all(Date.now()).map(zkontroluj));
-    } catch (e) { console.error('Plánovač:', e); } finally { zaneprazdnen = false; }
-  };
+  const kolo = async () => { if (zaneprazdnen) return; zaneprazdnen = true; try { await zkontrolujVcas(); } catch (e) { console.error('Plánovač:', e); } finally { zaneprazdnen = false; } };
   setInterval(kolo, 60e3).unref();
   kolo();
 }
+/** Zkontroluje hlídané položky, na které přišel čas. */
+export async function zkontrolujVcas(nejvic = 100) {
+  for (const t of ['relace', 'zarizeni', 'kody']) q(`DELETE FROM ${t} WHERE plati<?`).run(Date.now() - (t === 'kody' ? HOD : 0));
+  await Promise.all(q("SELECT * FROM polozky WHERE dalsi<=? AND zdroj<>'let' ORDER BY dalsi LIMIT ?").all(Date.now(), nejvic).map(zkontroluj));
+}
+/** Kdy přijde na řadu další hlídaná položka. */
+export const dalsiKontrola = () => q('SELECT min(dalsi) d FROM polozky WHERE dalsi IS NOT NULL').get().d ?? Infinity;

@@ -18,6 +18,7 @@ test('každá věta aplikace má anglický překlad se stejnými místy k dopln�
 test('hlášky serveru mají překlad', async () => {
   const { HLASKY, VETY } = await nactiSlovnik(), chybi = [];
   for (const f of ['index', 'stahni', 'katalog', 'kontrola', 'recenze']) for (const m of fs.readFileSync(`server/${f}.js`, 'utf8').matchAll(/Chyba\((?:[^'`)]*\? )?'([^']+)'(?: : '([^']+)')?/g)) for (const x of [m[1], m[2]]) if (x && !HLASKY[x] && !VETY[x]) chybi.push(x);
+  for (const [, x] of fs.readFileSync('cloudflare/worker.js', 'utf8').matchAll(/json\(503, '([^']+)'\)/g)) if (!HLASKY[x]) chybi.push(x);
   assert.deepEqual(chybi, []);
 });
 test('angličtina: ceny, počty, upozornění a hledání', async () => {

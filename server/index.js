@@ -5,17 +5,18 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
-import { db, q, historie, transakce } from './db.js';
-import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST } from './stahni.js';
+import { db, q, historie, transakce, CLOUD, probud as probudModuly } from './db.js';
+import { stahni, overUrl, Chyba, zapamatujSvou, PREDNOST, pauza } from './stahni.js';
 import { vytahni, najdiKotvu } from './extract.js';
-import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, pripravOddeleni, ucSe, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni, kolikZbozi } from './katalog.js';
-import { odkaz, odkazHned } from './obchody.js';
+import { hledej, vyrobek, cenaKarty, videl, cenaVyrobku, zAdresy, adresa, overSlug, upresniVarianty, hlidejKatalog, naplnZaklad, naplnZOdkazu, pripravOddeleni, ucSe, ucSeChvili, vitrina, kategorie, vOddeleni, vyvojCeny, podobne, navic, kategoriePro, jineOddeleni, kolikZbozi } from './katalog.js';
+import { ulozZmeny } from './zbozi.js';
+import { odkaz, odkazHned, PREDEM as ODKAZU_PREDEM } from './obchody.js';
 import { recenze } from './recenze.js';
-import { zapisCenu, zkontroluj, spustPlanovac } from './kontrola.js';
+import { zapisCenu, zkontroluj, spustPlanovac, zkontrolujVcas, dalsiKontrola } from './kontrola.js';
 import { klicPush, mailZapnuty, posliKod, push, VEREJNA_URL, nastavAdresu } from './oznam.js';
 import { soukromi } from './soukromi.js';
 
-const PUBLIC = path.join(import.meta.dirname, '..', 'public');
+const PUBLIC = CLOUD ? null : path.join(import.meta.dirname, '..', 'public'); // na Cloudflare soubory webu posílá sám Cloudflare
 const scrypt = promisify(crypto.scrypt), gzip = promisify(zlib.gzip), brotli = promisify(zlib.brotliCompress);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const ROK = 180 * 864e5, MAX_HLIDEK = 200, KOD_PLATI = 6e5, DUVERA = 30 * 864e5;
@@ -32,7 +33,7 @@ const DOMA = process.env.DOMA === '1', VEREJNE = DOMA && process.env.VEREJNE ===
 const zCloudflare = req => !!(req.headers['cf-connecting-ip'] || req.headers['cf-ray']);
 // Hlavičce s adresou návštěvníka věříme, jen když ji předal program na tomto počítači; zařízení z domácí sítě by si ji mohlo vymyslet
 const tunelem = req => VEREJNE && zCloudflare(req) && /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '');
-const sifrovane = req => VEREJNE ? tunelem(req) : VEREJNA_URL.startsWith('https:');
+const sifrovane = req => CLOUD ? /^https:/.test(req.headers['x-hc-adresa'] ?? '') : VEREJNE ? tunelem(req) : VEREJNA_URL.startsWith('https:');
 let overeni = null;
 /** Zeptá se přes internet sám sebe. Pozná tak, že adresa opravdu vede sem, a zároveň zjistí veřejnou adresu domácí sítě, kterou pak nikomu nepřečte. */
 export async function overAdresu(url) {
@@ -43,12 +44,18 @@ export { nastavAdresu };
 
 const pokusy = new Map();
 function omez(klic, max, okno) {
+  if (CLOUD && PRES_USPANI.test(klic)) klic = otiskKlice(klic);
   const t = Date.now(), z = (pokusy.get(klic) ?? []).filter(x => x > t - okno);
   if (z.length >= max) throw new Chyba('Příliš mnoho pokusů. Zkuste to za chvíli.', 429);
-  z.push(t); pokusy.set(klic, z);
+  z.push(t); pokusy.set(klic, z); if (CLOUD && PRES_USPANI.test(klic)) ulozPokusy();
 }
 // Klíče obsahují IP adresy a e-maily, déle než den je nedržíme
-setInterval(() => { const t = Date.now(); for (const [k, v] of pokusy) if (v.at(-1) < t - (k.includes('-den') ? 864e5 : 36e5)) pokusy.delete(k); }, 6e5).unref();
+const uklidPokusy = () => { const t = Date.now(); for (const [k, v] of pokusy) if (v.at(-1) < t - (k.includes('-den') ? 864e5 : 36e5)) pokusy.delete(k); };
+if (!CLOUD) setInterval(uklidPokusy, 6e5).unref();
+// Na Cloudflare se aplikace po pár minutách klidu uspí. Limity, které chrání hesla a poštu, proto ukládáme; e-mail v nich je jen jako otisk a IP adresy tam nejsou vůbec.
+const PRES_USPANI = /^(mail|kod|heslo|heslo-den|reg-vse|reg-vse-den)(:|$)/; let casPokusu = null;
+const otiskKlice = k => { const i = k.indexOf(':'); return i < 0 || k.startsWith('#') ? k : `#${k.slice(0, i)}:${sha(k).slice(0, 32)}`; };
+function ulozPokusy() { casPokusu ??= setTimeout(() => { casPokusu = null; uklidPokusy(); q("INSERT INTO stav(klic,hodnota) VALUES('pokusy',?) ON CONFLICT(klic) DO UPDATE SET hodnota=excluded.hodnota").run(JSON.stringify([...pokusy].filter(([k]) => PRES_USPANI.test(k.replace('#', ''))).map(([k, v]) => [otiskKlice(k), v]))); }, 500); }
 
 // --- ověření vstupů
 const castka = (v, povinne = true) => {
@@ -103,7 +110,7 @@ async function dalsiKod({ ucel = 'vstup', email, heslo = null, uzivatel = null, 
 }
 // Railway hlavičku X-Real-IP vždy přepisuje, jinde by si ji mohl návštěvník vymyslet
 const NA_RAILWAY = !!process.env.RAILWAY_PROJECT_ID;
-const ip = req => sit(tunelem(req) ? String(req.headers['cf-connecting-ip']) : process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
+const ip = req => sit(CLOUD || tunelem(req) ? String(req.headers['cf-connecting-ip'] ?? '') : process.env.ZA_PROXY === '1' ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
   : NA_RAILWAY && req.headers['x-real-ip'] || req.socket.remoteAddress);
 /** Domácnost s IPv6 má adres nepřeberně, limity proto počítáme na celou její síť (první čtyři skupiny). */
 function sit(a) {
@@ -142,7 +149,8 @@ const verejne = {
   'POST registrace': async ({ b, req, res }) => {
     if (process.env.REGISTRACE === 'vypnuta') throw new Chyba('Registrace je na tomto serveru vypnutá.', 403);
     // Z internetu smí účet založit jen ten, kdo potvrdí e-mail
-    if (tunelem(req) && !mailZapnuty) throw new Chyba('Registrace přes internet tu není možná, správce serveru nenastavil odesílání e-mailů.', 403);
+    // (na Cloudflare bez e-mailů projde jen první účet, tedy majitel)
+    if (process.env.REGISTRACE !== 'volna' && (tunelem(req) || CLOUD && q('SELECT 1 FROM uzivatele LIMIT 1').get()) && !mailZapnuty) throw new Chyba('Registrace přes internet tu není možná, správce serveru nenastavil odesílání e-mailů.', 403);
     omez('reg:' + ip(req), 100, 36e5);
     const email = platnyMail(b.email), h = await hash(noveHeslo(b.heslo));
     // Účet vznikne, až když člověk kódem potvrdí, že e-mail je jeho
@@ -236,14 +244,26 @@ const api = {
   'POST vyrobek': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
     // Ceny karet v oddělení mají vlastní limit, jinak by procházení zablokovalo otevírání výrobků
-    if (b.karta) { omez('karta:' + u.id, 3000, 36e5); return cenaKarty(b.slug, b.varianta || null, !!b.presne); }
+    if (b.karta) { // jen stránky otevřené ještě ze starší verze, dnes se ptají na celou obrazovku najednou (ceny)
+      omez('karta:' + u.id, 3000, 36e5); return cenaKarty(b.slug, b.varianta || null, !!b.presne);
+    }
     // Varianta připravená dopředu, na kterou člověk ještě neklikl, čeká ve frontě za vším, co je na obrazovce
     omez((b.tise ? 'karta:' : 'vyrobek:') + u.id, b.tise ? 3000 : 1200, 36e5);
     const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined, b.tise ? PREDNOST.overeni : undefined);
     if (!b.predem) videl(b.slug, b.varianta || null);
     // Odkazy do obchodů připravíme předem, aby po kliknutí byly hned
-    if (b.odkazy) for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message));
+    if (b.odkazy) for (const n of v.nabidky.slice(0, ODKAZU_PREDEM)) odkaz(n).catch(e => console.error('Odkaz:', e.message));
     return { ...v, odd: jineOddeleni(v.kategorie), varianty: upresniVarianty(v.slug, v.varianty), url: adresa(v.slug, v.varianta) };
+  },
+  // Ceny karet na obrazovce najednou. Co se nestihne do chvilky, přijde příště: na jednu pomalou kartu nemají čekat ostatní.
+  'POST ceny': async ({ u, b }) => {
+    omez('ceny:' + u.id, 3000, 36e5);
+    const l = (Array.isArray(b.karty) ? b.karty : []).slice(0, 24); for (const x of l) overSlug(x?.slug, x.varianta);
+    // Co víme, pošleme brzy, zbytek si stránka vyžádá znovu
+    let dost; const konec = new Promise(ok => { dost = ok; }), casy = [setTimeout(dost, 2500, { ceka: true })], prvni = () => { if (casy.length < 2) casy.push(setTimeout(dost, 900, { ceka: true })); };
+    const ceny = await Promise.all(l.map(x => Promise.race([cenaKarty(x.slug, x.varianta || null, !!b.presne).catch(e => { if (!(e instanceof Chyba)) console.error('Cena karty:', e); return e.pauza ? { pauza: e.pauza } : { nejde: true }; }).finally(prvni), konec])));
+    casy.forEach(clearTimeout);
+    return { ceny };
   },
   'POST historie': async ({ u, b }) => {
     overSlug(b.slug, b.varianta);
@@ -257,7 +277,7 @@ const api = {
     omez('navic:' + u.id, 600, 36e5);
     const d = { podobne: await podobne(b.slug, b.varianta || null) };
     // Výrobek mohla stránka načíst předem. Teprve teď ho člověk opravdu otevřel, tak připravíme i odkazy do obchodů.
-    if (b.otevreno) { videl(b.slug, b.varianta || null); vyrobek(b.slug, b.varianta || null).then(v => { for (const n of v.nabidky) odkaz(n).catch(e => console.error('Odkaz:', e.message)); }).catch(() => {}); }
+    if (b.otevreno) { videl(b.slug, b.varianta || null); vyrobek(b.slug, b.varianta || null).then(v => { for (const n of v.nabidky.slice(0, ODKAZU_PREDEM)) odkaz(n).catch(e => console.error('Odkaz:', e.message)); }).catch(() => {}); }
     return d;
   },
   'POST recenze': ({ u, b }) => {
@@ -385,14 +405,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const zabalene = new Map();
 // Cloudflare umí prohlížeči nařídit, ať si skripty a styly nechá i několik hodin, bez ohledu na naše hlavičky. Nová verze by se
 // pak neukázala. Adresy souborů proto nesou značku verze: s novou verzí se změní adresa a stará kopie se nemá jak použít.
-const TEXTY = fs.readdirSync(PUBLIC).filter(f => /^[a-z]+\.(js|css)$/.test(f)), CISLO = /'hc-(\d+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8'))?.[1] ?? '0';
-let znackaWebu, otisk;
+const TEXTY = CLOUD ? [] : fs.readdirSync(PUBLIC).filter(f => /^[a-z]+\.(js|css)$/.test(f)), CISLO = CLOUD ? '' : /'hc-(\d+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8'))?.[1] ?? '0';
+let znackaWebu = globalThis.ZNACKA_WEBU, otisk; // na Cloudflare ji spočítá scripts/cloudflare.js
 function oznac() {
   const o = TEXTY.map(f => { const s = fs.statSync(path.join(PUBLIC, f)); return `${s.size}.${s.mtimeMs}`; }).join();
   if (o !== otisk) { const h = crypto.createHash('sha256'); for (const f of TEXTY) h.update(fs.readFileSync(path.join(PUBLIC, f))); znackaWebu = `${CISLO}-${h.digest('hex').slice(0, 8)}`; otisk = o; }
   return znackaWebu;
 }
-oznac();
+if (!CLOUD) oznac();
 const baleni = req => { const a = req.headers['accept-encoding'] ?? ''; return /\bbr\b/.test(a) ? 'br' : /\bgzip\b/.test(a) ? 'gzip' : null; };
 /** Data, která stránka po otevření hned potřebuje. Prohlížeč o ně požádá souběžně se skripty, a ne až po jejich stažení. */
 const PREDEM = '<link rel="preload" href="/api/ja" as="fetch" crossorigin="anonymous"><link rel="preload" href="/api/hlidky" as="fetch" crossorigin="anonymous"><link rel="preload" href="/api/vitrina" as="fetch" crossorigin="anonymous">\n';
@@ -403,6 +423,7 @@ async function obsah(f, typ, stranka, v, predem) {
   return d;
 }
 async function soubor(req, res, cesta, chce) {
+  if (CLOUD) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Nenalezeno'); return; }
   const f = path.join(PUBLIC, cesta === '/' ? 'index.html' : cesta), typ = path.extname(f);
   try {
     const stranka = f === path.join(PUBLIC, 'index.html'), predem = stranka && !!zeSusenky(req, 'hc'), v = stranka ? oznac() : typ === '.js' || typ === '.css' ? chce === znackaWebu && chce : '';
@@ -430,7 +451,7 @@ async function zabalPredem() {
 }
 /** Odpověď aplikace. Větší zabalíme: domácí připojení posílá ven pomalu a seznam oddělení se tím zmenší čtyřikrát. */
 async function odpovez(req, res, v) {
-  let d = Buffer.from(JSON.stringify(v)); const h = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', vary: 'accept-encoding' }, druh = d.length > 1400 && baleni(req);
+  let d = Buffer.from(JSON.stringify(v)); const h = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', vary: 'accept-encoding' }, druh = !CLOUD && d.length > 1400 && baleni(req); // Cloudflare zabalí odpověď sám
   if (druh) { d = await (druh === 'br' ? brotli(d, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: d.length } }) : gzip(d, { level: 5 })); h['content-encoding'] = druh; }
   res.writeHead(200, { ...h, 'content-length': d.length }).end(d);
 }
@@ -447,6 +468,7 @@ export const server = http.createServer(async (req, res) => {
       if (req.headers['x-forwarded-proto'] === 'http' && VEREJNA_URL.startsWith('https:')) { res.writeHead(301, { location: VEREJNA_URL + cela.pathname + cela.search }).end(); return; }
       res.setHeader('strict-transport-security', 'max-age=15552000');
     }
+    if (CLOUD) zapamatujAdresu(req.headers['x-hc-adresa']);
     if (cesta === '/soukromi') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }).end(soukromi()); return; }
     if (!cesta.startsWith('/api/')) { await soubor(req, res, cesta, cela.searchParams.get('v')); return; }
     res.setHeader('x-web', znackaWebu);
@@ -479,9 +501,39 @@ export const server = http.createServer(async (req, res) => {
 // Doma počkáme, až bude nové zboží přidané, ať ho první otevřená stránka už ukáže
 if (DOMA && process.env.KATALOG !== '0') await naplnZaklad().catch(e => console.error('Základní výrobky:', e.message));
 export { kolikZbozi };
-const PORT = Number(process.env.PORT ?? 3000);
-server.keepAliveTimeout = 65e3; server.headersTimeout = 66e3; // tunel si spojení drží otevřená; kdybychom je po pěti vteřinách zavírali, navazoval by je pořád znovu
-server.listen(PORT, () => { console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`); zabalPredem().then(() => process.env.KATALOG !== '0' && pripravOddeleni()).catch(e => console.error('Příprava po spuštění:', e.message)); });
-if (NA_RAILWAY && !process.env.RAILWAY_VOLUME_MOUNT_PATH) console.error('POZOR: Není připojený disk (Volume). Účty a historie cen se při příštím nasazení smažou.');
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { db.close(); process.exit(0); });
-if (process.env.PLANOVAC !== '0') { spustPlanovac(); if (process.env.KATALOG !== '0') { hlidejKatalog(); ucSe(); } }
+const PORT = CLOUD ? 8080 : Number(process.env.PORT ?? 3000);
+if (CLOUD) server.listen(PORT); else spustDoma();
+function spustDoma() {
+  server.keepAliveTimeout = 65e3; server.headersTimeout = 66e3; // tunel si spojení drží otevřená; kdybychom je po pěti vteřinách zavírali, navazoval by je pořád znovu
+  server.listen(PORT, () => { console.log(`HlídačCen běží na portu ${server.address().port}, adresa ${VEREJNA_URL}`); zabalPredem().then(() => process.env.KATALOG !== '0' && pripravOddeleni()).catch(e => console.error('Příprava po spuštění:', e.message)); });
+  if (NA_RAILWAY && !process.env.RAILWAY_VOLUME_MOUNT_PATH) console.error('POZOR: Není připojený disk (Volume). Účty a historie cen se při příštím nasazení smažou.');
+  // Ceny přečtené v posledních vteřinách ještě čekají na uložení
+  const dopis = () => { try { ulozZmeny(); } catch { /* databáze už je zavřená */ } };
+  process.on('exit', dopis);
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { dopis(); db.close(); process.exit(0); });
+  if (process.env.PLANOVAC !== '0') { spustPlanovac(); if (process.env.KATALOG !== '0') { hlidejKatalog(); ucSe(); } }
+}
+
+// ---------- běh na Cloudflare (cloudflare/worker.js)
+/** Aplikace se probudila: načteme, co je v databázi, a zahodíme, co patřilo minulému běhu. */
+export function probud(poprve) {
+  if (!poprve) { pokusy.clear(); casPokusu = null; adresaUlozena = null; probudModuly(); }
+  const cti = k => { try { return JSON.parse(q('SELECT hodnota FROM stav WHERE klic=?').get(k)?.hodnota ?? 'null'); } catch { return null; } };
+  for (const [k, v] of cti('pokusy') ?? []) pokusy.set(k, v);
+  const z = cti('pauza'); if (z) pauza.vrat(z);
+  if (!process.env.VEREJNA_URL) { const a = q("SELECT hodnota FROM stav WHERE klic='adresa'").get()?.hodnota; if (a) nastavAdresu(adresaUlozena = a); }
+}
+let adresaUlozena = null;
+/** Do e-mailů patří adresa, na které lidé web otevírají. Vlastní doména má přednost před tou od Cloudflare. */
+function zapamatujAdresu(a) {
+  if (process.env.VEREJNA_URL || !a || a === adresaUlozena || !/^https:/.test(a) || /\.workers\.dev$/.test(a) && adresaUlozena && !/\.workers\.dev$/.test(adresaUlozena)) return;
+  nastavAdresu(adresaUlozena = a); q("INSERT INTO stav(klic,hodnota) VALUES('adresa',?) ON CONFLICT(klic) DO UPDATE SET hodnota=excluded.hodnota").run(a);
+}
+export { naplnZOdkazu };
+/** Práce na pozadí: zkontroluje hlídané zboží a obnoví část cen. Vrací, kdy se má aplikace probudit příště. „ziva“ = teď na ní někdo je. */
+export async function pozadi(ziva) {
+  uklidPokusy();
+  try { await zkontrolujVcas(ziva ? 10 : 25); await ucSeChvili(ziva ? 12 : 20); } catch (e) { console.error('Práce na pozadí:', e); }
+  try { ulozZmeny(); q("INSERT INTO stav(klic,hodnota) VALUES('pauza',?) ON CONFLICT(klic) DO UPDATE SET hodnota=excluded.hodnota WHERE hodnota<>excluded.hodnota").run(JSON.stringify(pauza.cti())); } catch (e) { console.error('Uložení:', e.message); }
+  const t = Date.now(); return Math.max(t + 12e4, Math.min(t + (ziva ? 12e4 : 20 * 6e4), dalsiKontrola()));
+}

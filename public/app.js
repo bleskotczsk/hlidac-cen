@@ -63,7 +63,7 @@ const tipy = () => ['iPhone 17', 'PlayStation 5', t('Fritéza'), 'Lego', 'Dyson'
 let vyloha = null, vylohaCas = 0, nesuVylohu = null;
 // Minulý stav úvodní stránky zůstává v prohlížeči. Po otevření ho ukážeme hned a čerstvá data do něj jen dopíšeme.
 const DOMU = 'hc-domu', zahodDomu = () => { try { localStorage.removeItem(DOMU); } catch { /* bez úložiště */ } };
-const ulozDomu = () => { if (UKAZKA || !ja) return; try { localStorage.setItem(DOMU, JSON.stringify({ verze: VERZE, cas: Date.now(), ja, hlidky, vyloha }, (k, v) => ['pta', 'nejde', 'zmena'].includes(k) ? undefined : v)); } catch { zahodDomu(); } };
+const ulozDomu = () => { if (UKAZKA || !ja) return; try { localStorage.setItem(DOMU, JSON.stringify({ verze: VERZE, cas: Date.now(), ja, hlidky, vyloha }, (k, v) => ['pta', 'nejde', 'cekalo', 'zmena'].includes(k) ? undefined : v)); } catch { zahodDomu(); } };
 const minule = () => { try { const d = JSON.parse(localStorage.getItem(DOMU)); return d?.verze === VERZE && d.ja && Array.isArray(d.hlidky) && d.cas > Date.now() - 14 * 864e5 ? d : null; } catch { return null; } };
 const SEZNAMY = ['regal', 'slevy', 'oblibene'], tvarVylohy = v => JSON.stringify([v.oddeleni, ...SEZNAMY.map(s => (v[s] ?? []).map(x => [x.slug, x.varianta, x.pokles >= 5 && Math.round(x.pokles), !!x.minrok, x.obrazek]))]);
 /** Načte zboží na úvodní stránku. Když je stejné jako to, co už ukazujeme, dopíše jen změněné ceny a vrátí false: překreslovat není co. */
@@ -334,8 +334,8 @@ const zmenaCeny = v => v.zmena ? `<small class="zm ${v.zmena < 0 ? 'dolu' : 'nah
 const cenaKarty = v => v.od ? `<span class="radek"><span class="cena">${v.odhad ? `<small>${t`asi`} </small>` : ''}${cena(v.od)}</span>${zmenaCeny(v)}${v.obchodu ? `<small>${obchodu(v.obchodu)}</small>` : ''}${hvezdy(v)}</span>` : `<small class="ceka">${v.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Klepnutím zjistíte ceny')}</small>`;
 const nabizenych = l => l.some(v => v.obchodu > 0) ? l.filter(v => v.obchodu !== 0) : l;
 const cenaRegalu = r => r.od ? `<span class="cena">${r.odhad ? `<small>${t`asi`} </small>` : r.presne ? '' : `<small>${t`od`} </small>`}${cena(r.od)}</span>` : `<small>${r.obchodu === 0 ? t('Teď ho nikdo nenabízí') : t('Porovnat ceny')}</small>`;
-// Ceny zboží, které je zrovna vidět, zjistíme samy a po dvou hodinách je znovu ověříme. Nejvýš tři najednou, ať má prohlížeč volnou cestu pro kliknutí.
-const CERSTVA = 2 * 36e5, viditelne = new Set(); let ptaSe = 0, klidDo = 0;
+// Ceny zboží, které je zrovna vidět, zjistíme samy a po dvou hodinách je znovu ověříme. Ptáme se na celou obrazovku jedním dotazem, ať má prohlížeč volnou cestu pro kliknutí.
+const CERSTVA = 2 * 36e5, viditelne = new Set(), ptaSe = { hrube: false, presne: false }; let klidDo = 0, casCen = null;
 const zaElementem = el => el.classList.contains('kus') ? zbozi().find(r => klicKarty(r) === el.dataset.k) : karty.get(el.dataset.k);
 // Nejdřív karty bez dnešní ceny, pak přesné ověření těch, které máme jen ze seznamu kategorie
 const jeStara = v => v.odhad || !(v.cas > Date.now() - CERSTVA), kOvereni = (v, presne) => v && !v.pta && !(v.nejde > Date.now() - 5 * 60e3) && (presne ? v.presne === false && !jeStara(v) : jeStara(v));
@@ -348,24 +348,37 @@ function prepisCenu(v) {
     ($('.cena', el) ?? el.lastElementChild)?.classList.add('nova-cena');
   }
 }
-function dalsiCena() {
-  if (!ja || document.hidden || Date.now() < klidDo) return;
-  for (const presne of [false, true]) for (const el of viditelne) {
-    if (ptaSe >= (presne ? 2 : 3)) return;
+// Chvilku počkáme, až se na obrazovku dostanou i sousední karty
+function dalsiCena() { casCen ??= setTimeout(() => { casCen = null; zjistiCeny(false); if (!ptaSe.hrube) zjistiCeny(true); }, 40); }
+async function zjistiCeny(presne) {
+  const druh = presne ? 'presne' : 'hrube'; if (ptaSe[druh] || !ja || document.hidden || Date.now() < klidDo) return;
+  const davka = []; // [výrobek, místo pro cenu]
+  for (const el of viditelne) {
+    if (davka.length >= (presne ? 4 : 20)) break;
     if (!el.isConnected || el.hidden) { viditelne.delete(el); videt.unobserve(el); continue; }
     const v = zaElementem(el); if (!kOvereni(v, presne)) continue;
-    ptaSe++; v.pta = true; const ceka = $('.ceka, .etiketa > small', el);
+    v.pta = true; const ceka = $('.ceka, .etiketa > small', el); davka.push([v, ceka]);
     if (ceka && !v.od) { ceka.textContent = t('Zjišťujeme cenu…'); ceka.classList.add('zjistuje'); }
-    api('POST', 'vyrobek', { slug: v.slug, varianta: v.varianta ?? undefined, karta: true, presne }).then(r => {
-      if (r.pauza) { klidDo = Date.now() + r.pauza * 1e3; if (ceka) prepisCenu(v); return; }
-      const pred = v.presne === false ? null : v.od, jina = v.odhad || r.od !== v.od || r.obchodu !== v.obchodu;
-      Object.assign(v, { od: r.od, obchodu: r.obchodu, cas: r.cas ?? Date.now(), odhad: false });
-      if (r.presne === false) v.presne = false; else if (v.presne === false) v.presne = true;
-      if (pred && r.od && pred !== r.od) { v.zmena = r.od - pred; v.pokles = v.minrok = null; }
-      if (r.obrazek && !v.obrazek) { Object.assign(v, { nazev: r.nazev, obrazek: r.obrazek, kategorie: v.kategorie ?? r.kategorie }); prekresliKartu(v); } else if (jina || ceka) prepisCenu(v);
-      if (!r.obchodu) schovejNeprodavane();
-    }, () => { v.nejde = Date.now(); if (ceka) prepisCenu(v); }).finally(() => { v.pta = false; ptaSe--; dalsiCena(); });
   }
+  if (!davka.length) return;
+  ptaSe[druh] = true; let ceny = null;
+  try { ({ ceny } = await api('POST', 'ceny', { karty: davka.map(([v]) => ({ slug: v.slug, varianta: v.varianta ?? undefined })), presne })); } catch { klidDo = Date.now() + 15e3; setTimeout(dalsiCena, 16e3); } // server neodpověděl, za chvilku to zkusíme znovu
+  davka.forEach(([v, ceka], i) => {
+    const r = ceny?.[i]; v.pta = false;
+    if (r?.ceka && (v.cekalo = (v.cekalo ?? 0) + 1) < 12) return; // ještě se načítá, zeptáme se hned znovu
+    v.cekalo = 0;
+    if (r?.pauza) klidDo = Date.now() + r.pauza * 1e3; else if (r?.nejde || r?.ceka) v.nejde = Date.now(); else if (r) { zapisCenu(v, r, ceka); return; }
+    if (ceka) prepisCenu(v);
+  });
+  ptaSe[druh] = false; dalsiCena();
+}
+function zapisCenu(v, r, ceka) {
+  const pred = v.presne === false ? null : v.od, jina = v.odhad || r.od !== v.od || r.obchodu !== v.obchodu;
+  Object.assign(v, { od: r.od, obchodu: r.obchodu, cas: r.cas ?? Date.now(), odhad: false });
+  if (r.presne === false) v.presne = false; else if (v.presne === false) v.presne = true;
+  if (pred && r.od && pred !== r.od) { v.zmena = r.od - pred; v.pokles = v.minrok = null; }
+  if (r.obrazek && !v.obrazek) { Object.assign(v, { nazev: r.nazev, obrazek: r.obrazek, kategorie: v.kategorie ?? r.kategorie }); prekresliKartu(v); } else if (jina || ceka) prepisCenu(v);
+  if (!r.obchodu) schovejNeprodavane();
 }
 /** Výrobek z velkého katalogu dostal fotku a pořádný název. */
 function prekresliKartu(v) {

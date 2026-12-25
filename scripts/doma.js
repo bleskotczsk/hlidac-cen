@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { vypniNaPortu } from './proces.js';
+import { smtpZ } from '../server/posta.js';
 import { najdiCloudflared, otevriTunel, tokenZ, adresaZ } from './tunel.js';
 
 const [hlavni, vedlejsi] = process.versions.node.split('.').map(Number);
@@ -101,14 +102,13 @@ for (const r of fs.readFileSync(NASTAVENI, 'utf8').replace(/^\uFEFF/, '').split(
   if (m?.[2]) { NASTAV[m[1]] = m[2]; process.env[m[1]] ??= m[2]; }
 }
 const NAST_KLIK = MAC ? 'Nastaveni-Mac.command' : 'Nastaveni-Windows.bat';
-const { POSTA_EMAIL: mail, POSTA_HESLO: heslo } = process.env, POSTY = { 'gmail.com': 'smtp.gmail.com', 'googlemail.com': 'smtp.gmail.com', 'seznam.cz': 'smtp.seznam.cz', 'email.cz': 'smtp.seznam.cz', 'post.cz': 'smtp.seznam.cz' };
+const { POSTA_EMAIL: mail, POSTA_HESLO: heslo } = process.env;
 let posta = null;
 if (mail && heslo && !process.env.SMTP_URL && !process.env.BREVO_KLIC) {
-  const smtp = POSTY[mail.split('@')[1]?.toLowerCase()];
+  const smtp = smtpZ(mail, heslo);
   if (!smtp) console.log(`Pro adresu ${mail} neznám poštovní server. E-maily fungují s Gmailem a Seznamem, jinak vyplňte SMTP_URL.`);
   else {
-    // Google ukazuje heslo aplikace po čtyřech znacích s mezerami, mezery k němu nepatří
-    process.env.SMTP_URL = process.env.POSTA_SMTP ?? `smtps://${encodeURIComponent(mail)}:${encodeURIComponent(smtp.endsWith('gmail.com') ? heslo.replace(/\s/g, '') : heslo)}@${smtp}`;
+    process.env.SMTP_URL = process.env.POSTA_SMTP ?? smtp;
     process.env.MAIL_OD ??= `HlídačCen <${mail}>`;
     const { default: nodemailer } = await import('nodemailer');
     // Na odpověď pošty spuštění nečeká, výsledek dopíšeme pod hlášku, že aplikace běží

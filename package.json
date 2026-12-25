@@ -15,5 +15,8 @@
   "dependencies": {
     "nodemailer": "^11.1.0",
     "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

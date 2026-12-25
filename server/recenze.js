@@ -1,10 +1,11 @@
 // Recenze zákazníků ze Zboží.cz. Jedním dotazem přečteme až tisíc napsaných recenzí a vybíráme z nich sami, takže výběr na nic nečeká.
 // Jména autorů nečteme ani neposíláme dál, k rozhodnutí o koupi nejsou potřeba.
 import { stahniJson, Chyba, PREDNOST } from './stahni.js';
+import { CLOUD, priProbuzeni } from './db.js';
 import { odent } from './extract.js';
 import { ZBOZI, kam, obrazek, overSlug } from './katalog.js';
 
-const PLATI = 6 * 36e5, NAJEDNOU = 10, pamet = new Map();
+const PLATI = 6 * 36e5, NAJEDNOU = 10, pamet = new Map(); priProbuzeni(() => pamet.clear());
 const cisty = (s, n) => odent(String(s ?? '').replace(/<[^>]*>/g, ' ')).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, n);
 /** Z odpovědi Zboží.cz nechá jen recenze, ve kterých je co číst nebo vidět. */
 export const rozeberRecenze = r => (r?.experiences ?? []).map(x => ({
@@ -23,7 +24,7 @@ async function nacti(slug) {
     return { l: rozeberRecenze(r), hvezdy, hodnoceni: h?.rating > 0 ? h.rating : null, celkem: Number(r?.count) || 0 };
   });
   pamet.delete(slug); pamet.set(slug, { p, cas: Date.now() }); p.catch(() => pamet.delete(slug));
-  while (pamet.size > 150) pamet.delete(pamet.keys().next().value);
+  while (pamet.size > (CLOUD ? 12 : 150)) pamet.delete(pamet.keys().next().value);
   return p;
 }
 const RAZENI = {

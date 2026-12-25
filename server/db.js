@@ -7,6 +7,10 @@ export const CLOUD = process.env.CLOUDFLARE === '1';
 export const DATA = CLOUD ? '/tmp' : process.env.DATA_DIR || path.join(import.meta.dirname, '..', 'data');
 if (!CLOUD) fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 export const db = new DatabaseSync(path.join(DATA, 'hlidac.db'));
+// Na Cloudflare se aplikace po chvíli klidu uspí. Po probuzení v téže paměti zůstanou rozdělané věci z minula, které už nikdy neskončí; každý modul je tu zahodí.
+const uklidy = [];
+export const priProbuzeni = f => { uklidy.push(f); };
+export const probud = () => { for (const f of uklidy) f(); };
 if (!CLOUD) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32000; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
 db.exec(`
 CREATE TABLE IF NOT EXISTS uzivatele(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, heslo TEXT NOT NULL, mail INTEGER NOT NULL DEFAULT 1, vytvoren INTEGER NOT NULL);
@@ -33,6 +37,7 @@ CREATE TABLE IF NOT EXISTS nabidky(klic TEXT PRIMARY KEY, cas INTEGER NOT NULL, 
 CREATE INDEX IF NOT EXISTS i_nabidky ON nabidky(cas);
 -- Kategorie a pár jejich výrobků (vzory): přes ně jeden dotaz obnoví ceny až 300 nejprodávanějších kusů kategorie
 CREATE TABLE IF NOT EXISTS kategorie(nazev TEXT PRIMARY KEY, vzory TEXT NOT NULL, cas INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS i_kategorie ON kategorie(cas);
 CREATE TABLE IF NOT EXISTS stav(klic TEXT PRIMARY KEY, hodnota TEXT) WITHOUT ROWID;
 -- Výrobky, které Zboží.cz přejmenovalo
 CREATE TABLE IF NOT EXISTS presuny(slug TEXT PRIMARY KEY, na TEXT NOT NULL) WITHOUT ROWID;
@@ -52,6 +57,7 @@ if (!db.prepare('PRAGMA table_info(kategorie)').all().some(s => s.name === 'odde
 const st = new Map();
 export const q = sql => { let s = st.get(sql); if (!s) st.set(sql, s = db.prepare(sql)); return s; };
 export function transakce(f) {
+  if (db.transakce) return db.transakce(f);
   db.exec('BEGIN IMMEDIATE');
   try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 }

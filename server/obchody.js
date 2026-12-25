@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
-import { DATA, q } from './db.js';
+import { DATA, CLOUD, q, priProbuzeni } from './db.js';
 import { stahni, stahniStranku, stahniText, robotsMapy, Chyba } from './stahni.js';
 import { vytahni, odent } from './extract.js';
 import { bezDia } from './katalog.js';
@@ -13,7 +13,7 @@ export { cistyNazev, dotaz, prvniVysledek };
 
 const gunzip = promisify(zlib.gunzip), gzip = promisify(zlib.gzip);
 const MAPY = path.join(DATA, 'mapy'), DEN = 864e5, MAX_MAP = 110, MAX_OBCHODU = 200, MAX_MAPY = 1e8;
-fs.mkdirSync(MAPY, { recursive: true });
+if (!CLOUD) fs.mkdirSync(MAPY, { recursive: true });
 
 const domena = h => h.toLowerCase().replace(/^www\./, '');
 // Velké obchody, které v názvu na Zboží.cz doménu nemají
@@ -112,6 +112,7 @@ async function obchod(o) {
 // ---------- mapa webu obchodu
 const mapyBezi = new Map();
 async function mapa(web) {
+  if (CLOUD) return []; // mapy obchodů mají i desítky megabajtů; na Cloudflare stačí zeptat se hledání v obchodě
   const f = path.join(MAPY, domena(new URL(web).hostname).replace(/[^a-z0-9.-]/g, '_') + '.gz');
   try { const s = fs.statSync(f); if (s.mtimeMs > Date.now() - 7 * DEN) return (await gunzip(await fs.promises.readFile(f))).toString().split('\n'); } catch { /* stáhneme */ }
   if (!mapyBezi.has(f)) mapyBezi.set(f, (async () => {
@@ -232,7 +233,9 @@ export async function najdiHledanim(hledani, nabidka) {
 }
 
 /** Kam poslat kupujícího: ověřená stránka výrobku → první stránka, kterou v tom obchodě najde vyhledávač. */
-const bezi = new Map();
+const bezi = new Map(); priProbuzeni(() => bezi.clear());
+/** Kolika nejlevnějším nabídkám připravíme odkaz dopředu, než na ně někdo klikne. Cloudflare zdarma dovolí jen 50 dotazů ven na jednu návštěvu. */
+export const PREDEM = CLOUD ? 4 : Infinity;
 export function odkaz(nabidka) {
   const klic = `${nabidka.obchodId ?? nabidka.obchod}|${nabidka.nazev}`.slice(0, 400), z = q('SELECT url,druh FROM odkazy WHERE klic=? AND cas > ? - CASE druh WHEN \'vyrobek\' THEN 7 ELSE 1 END * 86400000').get(klic, Date.now());
   if (z) return Promise.resolve(z);

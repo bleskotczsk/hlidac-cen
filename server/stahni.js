@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import dns from 'node:dns';
 import net from 'node:net';
 import os from 'node:os';
+import { CLOUD, priProbuzeni } from './db.js';
 
 export const UA = process.env.USER_AGENT || 'HlidacCenBot/1.0';
 const MAX = 12e6;
@@ -67,11 +68,22 @@ export function overUrl(s) {
 
 // Kdo žádá o text/html, toho Zboží.cz jako prohlížeč posílá na automatické přihlášení Seznamu
 const PRIJMU = { 'www.zbozi.cz': '*/*' };
+let odeslano = 0;
+/** Kolik dotazů už od spuštění odešlo ven. Podle toho si práce na pozadí hlídá, aby jich nebylo moc. */
+export const odeslanych = () => odeslano;
+const hlavicky = (u, telo) => ({ 'user-agent': UA, accept: PRIJMU[u.hostname] ?? 'text/html,application/xhtml+xml,application/json;q=0.9', 'accept-language': 'cs-CZ,cs;q=0.9', ...telo && { 'content-type': 'application/json' } });
+/** Na Cloudflare: do vnitřní sítě se odtud nikdo nedostane a odpověď přijde už rozbalená. */
+async function jednouCloud(u, telo) {
+  const r = await fetch(u, { method: telo ? 'POST' : 'GET', headers: hlavicky(u, telo), body: telo, redirect: 'manual', signal: AbortSignal.timeout(20000) }), kusy = []; let n = 0;
+  if (r.body) for await (const d of r.body) { if ((n += d.length) > MAX) throw new Chyba('Stránka je příliš velká.'); kusy.push(d); }
+  return { status: r.status, headers: Object.fromEntries(r.headers), telo: Buffer.concat(kusy) };
+}
 function jednou(u, telo, surove = false) {
+  odeslano++; if (CLOUD) return jednouCloud(u, telo);
   return new Promise((ok, ko) => {
     const req = (u.protocol === 'https:' ? https : http).request(u, {
       method: telo ? 'POST' : 'GET', lookup, signal: AbortSignal.timeout(20000),
-      headers: { 'user-agent': UA, accept: PRIJMU[u.hostname] ?? 'text/html,application/xhtml+xml,application/json;q=0.9', 'accept-language': 'cs-CZ,cs;q=0.9', 'accept-encoding': 'gzip, br', ...(telo && { 'content-type': 'application/json', 'content-length': Buffer.byteLength(telo) }) },
+      headers: { ...hlavicky(u, telo), 'accept-encoding': 'gzip, br', ...telo && { 'content-length': Buffer.byteLength(telo) } },
     }, res => {
       const enc = res.headers['content-encoding'];
       const z = surove ? null : { gzip: zlib.createGunzip, br: zlib.createBrotliDecompress }[enc]?.();
@@ -137,7 +149,7 @@ export const robotsMapy = async web => [...(await robots(new URL(web))).matchAll
 const HOST_ZBOZI = new URL(process.env.ZBOZI_URL || 'https://www.zbozi.cz').host, ZA_SEKUNDU = 4;
 const poOknech = host => process.env.ROZESTUP_MS === undefined && host === HOST_ZBOZI;
 const naraz = (host, poradi) => host !== HOST_ZBOZI ? 1 : clovek(poradi) ? 4 : 2; // dvě místa jsou vždycky volná pro člověka
-const fronty = new Map();
+const fronty = new Map(); priProbuzeni(() => { for (const f of fronty.values()) clearTimeout(f.casovac); fronty.clear(); });
 /** Přednost dotazu: 2 = člověk otevřel výrobek, 1 = ceny karet na obrazovce, 0,5 = jejich přesné ověření, 0 = práce na pozadí. Objekt se dá povýšit i ve frontě. */
 export const PREDNOST = { clovek: 2, karta: 1, overeni: .5, pozadi: 0 };
 const clovek = poradi => (poradi?.p ?? 2) >= 2;
@@ -146,6 +158,8 @@ const smiOdejit = (host, f, poradi) => !poOknech(host) ? f.dalsi : Math.max(f.od
 // Když Zboží.cz řekne, že je dotazů moc, dáme mu pokoj: ceny karet a práce na pozadí počkají minutu, příště dvě, nejvýš čtvrt hodiny.
 // Výrobek, který člověk sám otevřel, zkusíme znovu po deseti vteřinách.
 const klid = { od: 0, do: 0, krat: 0, vsem: 0 };
+/** Domluvená pauza musí přežít i uspání aplikace na Cloudflare. */
+export const pauza = { cti: () => ({ ...klid }), vrat: z => Object.assign(klid, z) };
 const zadostOPauzu = () => { const d = Number(process.env.PAUZA_MS) || 60e3 * 2 ** Math.min(klid.krat, 4); klid.od = Date.now(); klid.do = klid.od + Math.min(d, 9e5); klid.krat++; };
 function pockej(poradi) {
   const ted = Date.now(), konec = Math.max(klid.vsem, clovek(poradi) ? Math.min(klid.do, klid.od + 1e4) : klid.do);
@@ -203,6 +217,8 @@ async function odpoved(url, telo, surove, poradi) {
       if (!await smim(u)) throw new Chyba('Obchod si automatické čtení této stránky nepřeje (robots.txt). Cenu můžete zapisovat ručně.');
       try { return await jednou(u, telo, surove); } catch (e) {
         if (e instanceof Chyba) throw e;
+        // Bezplatný Cloudflare dovolí na jednu návštěvu 50 dotazů ven, s další návštěvou se počítají znovu
+        if (CLOUD && /subrequest/i.test(e.message)) throw Object.assign(new Chyba('Je tu teď hodně lidí najednou. Zkuste to za pár vteřin.', 503), { pauza: 3 });
         throw new Chyba(e.name === 'TimeoutError' ? 'Stránka neodpověděla včas.' : 'K webu se nepodařilo připojit.', 502);
       }
     }, poradi);

@@ -1,5 +1,6 @@
 // Skládání úvodní stránky a oddělení. Velké oddělení má přes dvě stě tisíc výrobků, proto se tu pracuje rovnou se sloupci čísel
 // ze skladu (zbozi.js) a nikde nevzniká objekt na výrobek. Pravidla jsou stejná jako ve filtr.js, který filtruje výsledky hledání.
+import { CLOUD } from './db.js';
 import { ODDELENI, oddeleniPro, podleNazvu } from '../public/oddeleni.js';
 import { uprav, HODNOCENI, OBCHODU } from '../public/filtr.js';
 import { S, verze, kategorieZ, znackyZ, vKategorii, zmenyKategorie, novePodleKategorii, zaznam, adresaMista, zlevnene } from './zbozi.js';
@@ -35,7 +36,7 @@ export function slozVyber() {
 }
 
 // ---------- oddělení
-const oddily = new Map(), PLATI = 10 * 60e3, NEJVIC_V_PAMETI = 1e6;
+const oddily = new Map(), PLATI = 10 * 60e3, NEJVIC_V_PAMETI = CLOUD ? 3.5e5 : 1e6;
 export const zapomenOddily = () => oddily.clear();
 /** Pořadí celého oddělení: z každé kategorie po troškách, nejdřív to, co se hodně prodává (pestre ve filtr.js). */
 function sloz(id) {

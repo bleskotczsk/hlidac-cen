@@ -19,3 +19,9 @@ public/vse-*.json
 
 # Domácí nastavení obsahuje heslo ke schránce
 nastaveni.txt
+
+# Sestavení pro Cloudflare, vyrobí ho scripts/cloudflare.js
+cloudflare/web
+cloudflare/verze.js
+.wrangler
+.dev.vars

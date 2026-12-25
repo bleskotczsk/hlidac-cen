@@ -2,16 +2,16 @@ import fs from 'node:fs';
 import https from 'node:https';
 import path from 'node:path';
 import * as webpush from 'web-push';
-import nodemailer from 'nodemailer';
 import { lookup } from './stahni.js';
-import { DATA, q } from './db.js';
+import { DATA, CLOUD, q } from './db.js';
+import { smtpZ } from './posta.js';
 import { nactiSlovnik, preloz } from '../public/jazyk.js';
 
 const soubor = path.join(DATA, 'vapid.json');
 let vapid;
-try { vapid = JSON.parse(fs.readFileSync(soubor, 'utf8')); } catch {
+try { vapid = JSON.parse(CLOUD ? q("SELECT hodnota FROM stav WHERE klic='vapid'").get().hodnota : fs.readFileSync(soubor, 'utf8')); } catch {
   vapid = webpush.generateVAPIDKeys();
-  fs.writeFileSync(soubor, JSON.stringify(vapid), { mode: 0o600 });
+  if (CLOUD) q("INSERT INTO stav(klic,hodnota) VALUES('vapid',?)").run(JSON.stringify(vapid)); else fs.writeFileSync(soubor, JSON.stringify(vapid), { mode: 0o600 });
 }
 const { RAILWAY_PUBLIC_DOMAIN } = process.env;
 export let VEREJNA_URL;
@@ -24,9 +24,10 @@ export function nastavAdresu(url) {
 nastavAdresu(process.env.VEREJNA_URL || (RAILWAY_PUBLIC_DOMAIN ? `https://${RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000'));
 export const klicPush = vapid.publicKey;
 // Brevo posílá poštu přes HTTPS, takže funguje i u hostitelů, kteří blokují SMTP (Railway Hobby)
-const { SMTP_URL, BREVO_KLIC, MAIL_OD } = process.env, od = /^\s*(.*?)\s*<?([^\s<>]+@[^\s<>]+)>?\s*$/.exec(MAIL_OD ?? '');
+const { BREVO_KLIC, POSTA_EMAIL, POSTA_HESLO } = process.env, zeSchranky = CLOUD && POSTA_EMAIL && POSTA_HESLO && !process.env.SMTP_URL ? smtpZ(POSTA_EMAIL.trim(), POSTA_HESLO.trim()) : null;
+const SMTP_URL = process.env.SMTP_URL || zeSchranky, MAIL_OD = process.env.MAIL_OD || (zeSchranky ? `HlídačCen <${POSTA_EMAIL.trim()}>` : undefined), od = /^\s*(.*?)\s*<?([^\s<>]+@[^\s<>]+)>?\s*$/.exec(MAIL_OD ?? '');
 if (BREVO_KLIC && !od) console.error('POZOR: K BREVO_KLIC chybí MAIL_OD, e-maily se posílat nebudou.');
-const posta = !BREVO_KLIC && SMTP_URL ? nodemailer.createTransport(SMTP_URL) : null;
+const posta = BREVO_KLIC || !SMTP_URL ? null : CLOUD ? { sendMail: z => globalThis.POSLI_POSTOU(SMTP_URL, z) } : (await import('nodemailer')).default.createTransport(SMTP_URL);
 export const mailZapnuty = !!posta || !!(BREVO_KLIC && od);
 async function posli(komu, predmet, text) {
   if (posta) return posta.sendMail({ from: MAIL_OD || 'HlídačCen <hlidac@localhost>', to: komu, subject: predmet, text });
@@ -49,7 +50,14 @@ export async function posliKod(komu, jazyk, kod, ucel) {
 }
 
 // Adresu odběru posílá prohlížeč, takže i pro ni platí zákaz vnitřní sítě
-const agent = new https.Agent({ lookup });
+const agent = CLOUD ? null : new https.Agent({ lookup });
+/** Na Cloudflare zprávu jen zašifrujeme a odešleme běžným dotazem. */
+async function posliPush(odber, zprava) {
+  if (!CLOUD) return webpush.sendNotification(odber, zprava, { TTL: 86400, timeout: 15000, agent });
+  const { endpoint, method, headers, body } = webpush.generateRequestDetails(odber, zprava, { TTL: 86400 }), { 'Content-Length': _, ...h } = headers;
+  const r = await fetch(endpoint, { method, headers: h, body, redirect: 'manual', signal: AbortSignal.timeout(15000) }); await r.body?.cancel();
+  if (r.status < 200 || r.status > 299) throw Object.assign(new Error(`Push ${r.status}`), { statusCode: r.status });
+}
 
 const slovnik = { ...await nactiSlovnik() };
 /** Upozornění ukládáme česky, na telefon a do e-mailu jde v jazyce, který si člověk zvolil. */
@@ -60,7 +68,7 @@ export async function push(uzivatel, zprava) {
   const u = q('SELECT jazyk FROM uzivatele WHERE id=?').get(uzivatel);
   zprava = { ...zprava, nadpis: vJazyce(u, zprava.nadpis), text: vJazyce(u, zprava.text) };
   await Promise.all(q('SELECT endpoint,data FROM odbery WHERE uzivatel=?').all(uzivatel).map(async o => {
-    try { await webpush.sendNotification(JSON.parse(o.data), JSON.stringify(zprava), { TTL: 86400, timeout: 15000, agent }); ok++; } catch (e) {
+    try { await posliPush(JSON.parse(o.data), JSON.stringify(zprava)); ok++; } catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) q('DELETE FROM odbery WHERE endpoint=?').run(o.endpoint);
       else console.error('Push selhal:', e.statusCode ?? e.message);
     }

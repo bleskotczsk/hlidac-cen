@@ -7,6 +7,8 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 
+// Stejné testy pouští i cloud.test.js v podobě pro Cloudflare. Tam soubory posílá i balí Cloudflare sám a mapy webů se nestahují.
+const CLOUD = process.env.CLOUDFLARE === '1', jenDoma = { skip: CLOUD && 'na Cloudflare tohle server nedělá' };
 let nabidkyPomaleho = 0; const strankyKategorie = [];
 let cena = 1000, nej = 5000, vypadek = 0, odmita = 0, dotazuOdmitnuto = 0;
 const vyrobekApi = { product: { id: 7, displayName: 'Pračka Bosch', vendor: { displayName: 'Bosch' }, category: { displayName: 'Pračky' }, images: ['https://d25-a.sdn.cz/a.png'], minPrice: 300000, medianPrice: 500000, maxPrice: 700000, rating: 91, votes: 12, description: 'Pere <b>tiše</b>.', parameterGroups: [{ groupName: 'Typ', parameters: [{ displayName: 'kapacita', displayValue: '9', displayAbbreviation: 'kg' }, { displayName: 'sušička', displayValue: 'ne' }] }], cheapestOffers: { offers: [
@@ -135,15 +137,17 @@ test('ruční zápis', async () => {
   assert.equal((await A('POST', `hlidky/${r.d.id}/cena`, { cena: -1 })).s, 400);
 });
 test('hledání a nejlevnější obchod', async () => {
-  const { postavKatalog } = await import('../server/katalog.js');
-  await postavKatalog();
-  // Na malém disku se katalog staví jinde a starý se nahradí; výsledek musí být stejný a nic po něm nezbude
-  await postavKatalog({ malo: true });
-  assert.deepEqual(fs.readdirSync(DATA).filter(x => x.startsWith('katalog')), ['katalog.db']);
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(x => x.startsWith('hc-katalog-')), []);
-  let r = (await A('POST', 'hledani', { dotaz: 'Bósch WAN' })).d;
-  assert.deepEqual(r.vysledky.map(v => v.slug), ['bosch-wan-28', 'kryt-pro-bosch-wan-28']);
-  assert.equal((await A('POST', 'hledani', { dotaz: 'bosch neexistuje' })).d.vysledky[0].slug, 'bosch-wan-28');
+  const { postavKatalog } = await import('../server/katalog.js'); let r;
+  if (!CLOUD) {
+    await postavKatalog();
+    // Na malém disku se katalog staví jinde a starý se nahradí; výsledek musí být stejný a nic po něm nezbude
+    await postavKatalog({ malo: true });
+    assert.deepEqual(fs.readdirSync(DATA).filter(x => x.startsWith('katalog')), ['katalog.db']);
+    assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(x => x.startsWith('hc-katalog-')), []);
+    r = (await A('POST', 'hledani', { dotaz: 'Bósch WAN' })).d;
+    assert.deepEqual(r.vysledky.map(v => v.slug), ['bosch-wan-28', 'kryt-pro-bosch-wan-28']);
+    assert.equal((await A('POST', 'hledani', { dotaz: 'bosch neexistuje' })).d.vysledky[0].slug, 'bosch-wan-28');
+  }
   for (const d of ['" OR *', '%', "'; DROP"]) assert.ok([200, 400].includes((await A('POST', 'hledani', { dotaz: d })).s), d);
   const v = (await A('POST', 'vyrobek', { slug: 'bosch-wan-28' })).d;
   assert.deepEqual(v.nabidky.map(n => [n.obchod, n.cena, n.pouzite]), [['Bazar', 3000, true], ['Levný', 5000, false], ['Drahý', 7000, false]]);
@@ -232,7 +236,7 @@ test('varianty: vlastní stránka i varianta téže stránky', async () => {
   assert.deepEqual(r.varianty.map(v => [v.kod, v.slug, v.od, v.obchodu, v.obrazek?.split('?')[0]]), [['43', undefined, 5000, 3, undefined], ['55', 'tv-55', 7000, 2, 'https://d25-a.sdn.cz/b.png'], ['bila', undefined, 5100, 1, undefined]]);
   await assert.doesNotReject(hledej('512 gb'));
 });
-test('odkaz přímo na výrobek v obchodě', async () => {
+test('odkaz přímo na výrobek v obchodě', jenDoma, async () => {
   const { najdiVyrobek, sablonaHledani, domenaZJmena, moznaDomena, dotaz, shoda, znaky } = await import('../server/obchody.js');
   const L = `http://localhost:${obchod.address().port}`;
   assert.equal(await najdiVyrobek(L, { nazev: 'Pračka Bosch WAN 28 bílá + ZDARMA prášek', cena: 5100 }), L + '/pracka-bosch-wan-28-bila/');
@@ -279,6 +283,15 @@ test('karta drží cenu výchozí varianty a přesně načtené údaje', async (
   await navic('zkouska-karty');
   assert.equal(z('lg-abc').od, 5000, 'seznam podobných nesmí přepsat přečtenou cenu'); assert.equal(z('lg-abc').kat, 'Sušičky');
   nej = puvodni;
+});
+test('ceny karet najednou: co víme hned, na zbytek stránka nečeká, a jeden špatný výrobek ostatní nezdrží', async () => {
+  const { zapomenVse } = await import('../server/katalog.js'); zapomenVse?.();
+  const c = async karty => (await A('POST', 'ceny', { karty })).d.ceny, zac = Date.now();
+  const [zna, pomaly, neni] = await c([{ slug: 'bosch-wan-28' }, { slug: 'pomaly-na-karte' }, { slug: 'neni-na-karte' }]);
+  assert.ok(Date.now() - zac < 2600); assert.equal(zna.od, nej); assert.ok(pomaly.od === nej || pomaly.ceka); assert.deepEqual(neni, { nejde: true });
+  await new Promise(ok => setTimeout(ok, 1000)); assert.equal((await c([{ slug: 'pomaly-na-karte' }]))[0].od, nej);
+  assert.equal((await A('POST', 'ceny', { karty: [{ slug: '../x' }] })).s, 404); assert.deepEqual(await c('nesmysl'), []);
+  assert.equal((await c(Array.from({ length: 40 }, () => ({ slug: 'bosch-wan-28' })))).length, 24);
 });
 test('registrace: z jedné adresy jich za hodinu projde víc než deset', async () => {
   const l = await Promise.all(Array.from({ length: 15 }, (_, i) => klient()('POST', 'registrace', { email: `hromada${i}@example.cz`, heslo: 'dlouheheslo' })));
@@ -417,7 +430,7 @@ test('fronta: otevřený výrobek předběhne ceny karet', async () => {
   const karty = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => c(n, PREDNOST.karta)); const v = c('X', PREDNOST.clovek);
   await Promise.all([...karty, v]); assert.ok(poradi.indexOf('X') < 9, poradi.join());
 });
-test('soubory webu: komprese, nezměněné znovu neposíláme', async () => {
+test('soubory webu: komprese, nezměněné znovu neposíláme', jenDoma, async () => {
   const r = await fetch(Z + '/app.js', { headers: { 'accept-encoding': 'br' } });
   assert.equal(r.headers.get('content-encoding'), 'br'); assert.ok(Number(r.headers.get('content-length')) < fs.statSync('public/app.js').size / 2);
   assert.equal(await r.text(), fs.readFileSync('public/app.js', 'utf8'));
@@ -426,7 +439,7 @@ test('soubory webu: komprese, nezměněné znovu neposíláme', async () => {
   const k = await fetch(Z + '/api/koupit?slug=bosch-wan-28', { redirect: 'manual' });
   assert.deepEqual([k.status, k.headers.get('location')], [302, '/'], 'bez přihlášení vede Koupit na přihlášení');
 });
-test('nová verze se ukáže hned: soubory nesou značku verze, i když si je prohlížeč nebo Cloudflare schová', async () => {
+test('nová verze se ukáže hned: soubory nesou značku verze, i když si je prohlížeč nebo Cloudflare schová', jenDoma, async () => {
   const h = await (await fetch(Z + '/')).text(), odkazy = [...h.matchAll(/(?:href|src)="([^"]+\.(?:js|css)[^"]*)"/g)].map(x => x[1]), v = /style\.css\?v=(\d+-[0-9a-f]{8})"/.exec(h)?.[1];
   const cislo = /'hc-(\d+)'/.exec(fs.readFileSync('public/sw.js', 'utf8'))[1];
   assert.ok(v?.startsWith(cislo + '-')); assert.ok(h.includes(`data-verze="${cislo}"`)); assert.ok(odkazy.length > 9 && odkazy.every(o => o.endsWith('?v=' + v)), odkazy.join());
@@ -436,7 +449,7 @@ test('nová verze se ukáže hned: soubory nesou značku verze, i když si je pr
   for (const x of ['/', '/app.js', '/app.js?v=1-00000000', '/sw.js?v=' + v]) assert.equal((await fetch(Z + x)).headers.get('cache-control'), 'no-cache', x);
   assert.equal((await fetch(Z + '/api/ja')).headers.get('x-web'), v);
 });
-test('odpovědi aplikace: větší se balí, malé ne, a přihlášenému stránka předem řekne, co bude chtít', async () => {
+test('odpovědi aplikace: větší se balí, malé ne, a přihlášenému stránka předem řekne, co bude chtít', jenDoma, async () => {
   const r = await fetch(Z + '/api/registrace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'baleni@example.cz', heslo: 'dlouheheslo' }) }); assert.equal(r.status, 200); const cookie = r.headers.get('set-cookie').split(';')[0];
   const cti = (c, kod, dalsi = {}) => fetch(Z + c, { headers: { 'accept-encoding': kod, ...dalsi } });
   const v = await cti('/api/vitrina', 'br', { cookie }), z = await cti('/api/vitrina', 'gzip', { cookie }), n = await cti('/api/vitrina', 'identity', { cookie });
@@ -448,7 +461,7 @@ test('odpovědi aplikace: větší se balí, malé ne, a přihlášenému strán
   assert.equal((await cti('/', 'br', { cookie, 'if-none-match': muj.headers.get('etag') })).status, 304); assert.equal((await cti('/', 'br', { 'if-none-match': muj.headers.get('etag') })).status, 200);
   const o = await cti('/oddeleni/auto.avif', 'br'); assert.deepEqual([o.headers.get('content-type'), o.headers.get('cache-control')], ['image/avif', 'public, max-age=2592000']);
 });
-test('uložená kopie stránky: všechny soubory, které si schovává, existují a nesou značku verze', async () => {
+test('uložená kopie stránky: všechny soubory, které si schovává, existují a nesou značku verze', jenDoma, async () => {
   const sw = fs.readFileSync('public/sw.js', 'utf8'), seznam = j => [...new RegExp(j + ' = \\[([^\\]]+)\\]').exec(sw)[1].matchAll(/'([^']+)'/g)].map(x => x[1]), v = (await fetch(Z + '/api/ja')).headers.get('x-web');
   assert.ok(seznam('TEXTY').length > 9); for (const u of seznam('TEXTY')) { const r = await fetch(`${Z}${u}?v=${v}`); assert.deepEqual([r.status, r.headers.get('x-web')], [200, v], u); }
   for (const u of seznam('STALE')) assert.equal((await fetch(Z + u)).status, 200, u);
