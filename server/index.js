@@ -249,7 +249,7 @@ const api = {
     }
     // Varianta připravená dopředu, na kterou člověk ještě neklikl, čeká ve frontě za vším, co je na obrazovce
     omez((b.tise ? 'karta:' : 'vyrobek:') + u.id, b.tise ? 3000 : 1200, 36e5);
-    const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined, b.tise ? PREDNOST.overeni : undefined);
+    const v = await vyrobek(b.slug, b.varianta || null, b.cerstve ? 6e4 : undefined, b.tise ? PREDNOST.overeni : undefined).catch(e => { throw e.neni ? new Chyba('Tenhle výrobek už se neprodává.', 404) : e; });
     if (!b.predem) videl(b.slug, b.varianta || null);
     // Odkazy do obchodů připravíme předem, aby po kliknutí byly hned
     if (b.odkazy) for (const n of v.nabidky.slice(0, ODKAZU_PREDEM)) odkaz(n).catch(e => console.error('Odkaz:', e.message));

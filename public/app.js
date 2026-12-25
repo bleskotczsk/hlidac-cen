@@ -505,7 +505,7 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
   // Schované zboží, které teď nikdo neprodává, do počtu nepatří
   const pocet = () => {
     const skryto = m.vysledky.length - nabizenych(m.vysledky).length, celkem = m.celkem - skryto, vse = m.vse - skryto;
-    $('#pocet').innerHTML = celkem < vse ? t`<b>${celkem.toLocaleString(misto())}</b> z ${sklon(vse, 'výrobku', 'výrobků', 'výrobků')}` : `<b>${sklon(celkem, 'výrobek', 'výrobky', 'výrobků')}</b>`;
+    $('#pocet').innerHTML = celkem < vse ? t`<b>${celkem.toLocaleString(misto())}</b> z ${sklon(vse, 'výrobku', 'výrobků', 'výrobků')}` : `${zaklad === '#hledat' && vse >= 1500 ? t('přes') + ' ' : ''}<b>${sklon(celkem, 'výrobek', 'výrobky', 'výrobků')}</b>`;
     if (UKAZKA && q && m.neuplne) $('#pocet').innerHTML = `${celkem ? $('#pocet').innerHTML + ' · ' : ''}<span class="hleda">${t`prohledáváme celý katalog (${Math.round(m.neuplne * 100)} %)`}</span>`;
   };
   $('#nalezene').addEventListener('schovano', pocet);
@@ -619,7 +619,7 @@ async function hledani() {
     po: m => {
       const s = m.stav, nic = !m.vse; u = m.ukazka; cesky = m.cesky ?? cesky;
       const l = u ? m.neuplne ? [] : [nic ? t`V ukázce „${q}“ není.` + ' ' + t('Zkuste třeba iPhone, Samsung, pračka, lednice, sluchátka nebo Lego.') : u.opraveno ? t`Hledali jsme „${u.opraveno}“.` : u.priblizne && t`V ukázce „${q}“ není, tohle je nejblíž.`]
-        : [nic ? t('Nic jsme nenašli. Zkuste značku a model, třeba „Bosch Serie 6“.') : m.vse >= 600 && t('Nalezeno přes 600 výrobků. Přidejte značku nebo model.'), s.bezi ? t`Katalog zboží se právě připravuje (${s.celkem ? Math.round(s.hotovo / s.celkem * 100) : 0} %), výsledky zatím nejsou úplné.` : nic && !s.pripraven && t('Katalog zboží ještě není připravený.')];
+        : [nic ? t('Nic jsme nenašli. Zkuste značku a model, třeba „Bosch Serie 6“.') : m.vse >= 600 && t('Výsledků je hodně. Přidejte značku nebo model.'), s.bezi ? t`Katalog zboží se právě připravuje (${s.celkem ? Math.round(s.hotovo / s.celkem * 100) : 0} %), výsledky zatím nejsou úplné.` : nic && !s.pripraven && t('Katalog zboží ještě není připravený.')];
       const e = $('#stav'), zprava = l.filter(Boolean).join(' '); e.hidden = !zprava; e.textContent = zprava;
       // Málo výsledků doplníme podobným zbožím
       const mam = new Set(m.vysledky.map(v => v.slug)), p = m.vysledky.length < 12 && !kolik(m.filtr) ? (m.podobne ?? []).filter(v => !mam.has(v.slug)) : [];
@@ -789,6 +789,7 @@ async function vyrobek(slug, varianta, skupina, zpet) {
   try { r = await (nacteny(slug, varianta) ?? nactiVyrobek(slug, varianta, { ...dotaz, odkazy: true }).then(r => ({ ...r }))); } catch (e) {
     if (e.kod === 401) { ja = null; ukaz(); return; }
     if (zpet && platne()) { zpet(); rekni(e.message, true); return; } // nepovedené přepnutí barvy nesmí smazat stránku
+    if (platne() && e.kod === 404) { app.innerHTML = `${lista('')}<main class="pas"><h1>${t`Tenhle výrobek už se neprodává`}</h1><p>${t`Zkuste podobné zboží, třeba od jiné značky.`}</p><p><a class="tl" href="#hledat?q=${encodeURIComponent(slug.replace(/-/g, ' ').slice(0, 60))}">${t`Najít podobné`}</a></p></main>`; napojHledani(); return; }
     if (platne()) { app.innerHTML = `${lista('')}<main class="pas"><h1>${t`Ceny se nepodařilo načíst`}</h1><p class="chyba">${esc(e.message)}</p><button id="znovu">${t`Zkusit znovu`}</button></main>`; napojHledani(); $('#znovu').onclick = () => vyrobek(slug, varianta); }
     return;
   }
@@ -1147,7 +1148,7 @@ async function overHlidane() {
 }
 async function start() {
   // Co stránka ukazovala minule, je na obrazovce hned; na server se mezitím ptáme na to dnešní
-  const d = UKAZKA || ja ? null : minule(), nova = nacti(); nova.catch(() => {});
+  const d = UKAZKA || ja ? null : minule(), pocatecni = jazyk(), nova = nacti(); nova.catch(() => {});
   if (!UKAZKA) novaVyloha().catch(() => {});
   if (d) { ({ ja, hlidky, vyloha } = d); vylohaCas = 0; ukaz(); }
   const pred = d && stavHlidek(), zprav = d?.ja.neprectene;
@@ -1158,7 +1159,7 @@ async function start() {
   }
   // Uložená kopie stránky je z minulé verze: jednou ji hned vyměníme za novou
   if (zastarala?.()) { obnovStranku(); return; }
-  if (!d) await ukaz(); else if ((stavHlidek() !== pred || ja.neprectene !== zprav) && naPrehledu()) ukaz();
+  if (!d || jazyk() !== pocatecni) await ukaz(); else if ((stavHlidek() !== pred || ja.neprectene !== zprav) && naPrehledu()) ukaz();
   ulozDomu(); nabidniPohyb(); overHlidane();
   const p = new URLSearchParams(location.search), sdileno = /https?:\/\/\S+/.exec(p.get('sdileno_url') || p.get('sdileno_text') || '')?.[0];
   if (sdileno) { history.replaceState(null, '', location.pathname); otevri({ url: sdileno }); }

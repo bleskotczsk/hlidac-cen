@@ -40,7 +40,7 @@ const zKatalogu = (ss, lhuta) => new Promise(ok => {
   const dotaz = ss.map((w, i) => w.length < 3 && !(/\d/.test(w) && i === ss.length - 1) ? `"${w}"` : `"${kmen(w)}"*`).join(' AND '), w = ctenar ?? otevriCtenare();
   w.ref(); cekaNa.set(++cislo, ok); w.postMessage({ id: cislo, dotaz, lhuta });
 });
-export const stavKatalogu = () => ({ pripraven: jeKatalog, ...stav });
+export const stavKatalogu = () => ({ pripraven: jeKatalog || CLOUD, ...stav });
 
 // Katalog má přes 230 MB. Na disku 0,5 GB (Railway zdarma) by se starý a nový vedle sebe nevešly
 const maloMista = () => { try { const d = fs.statfsSync(DATA); return d.bavail * d.bsize < 3.5e8; } catch { return false; } };
@@ -192,7 +192,17 @@ export function ucSe() {
 }
 /** Obnoví, co je vidět: nejvýš jeden výrobek a jedna kategorie za krok, jen regál se po spuštění načte celý najednou. Řekne, jestli je hned co dělat dál. */
 async function obnovViditelne(smi = () => true) {
-  for (let x; smi() && (x = coObnovit());) { await vyrobek(x.slug, x.varianta, OBNOVA, PREDNOST.pozadi).catch(() => nejde.set(klicV(x.slug, x.varianta), Date.now())); if (!x.regal && !CLOUD) break; }
+  const zkuseno = new Set();
+  for (let x; smi() && (x = coObnovit());) {
+    const k = klicV(x.slug, x.varianta), i = x.varianta ? -1 : misto(x.slug);
+    try {
+      const r = await vyrobek(x.slug, x.varianta, OBNOVA, PREDNOST.pozadi);
+      // Nabídky už čerstvé máme, jen se jejich cena nestihla zapsat na kartu (třeba kvůli restartu). Bez toho bychom se tu točili dokola.
+      if (i >= 0 && !(zaznam(i).cas >= r.cas)) zmen(i, { od: r.od, obchodu: r.obchodu, cas: r.cas, precteno: r.cas });
+      if (zkuseno.has(k)) nejde.set(k, Date.now());
+    } catch (e) { if (e.pauza) return false; nejde.set(k, Date.now()); }
+    zkuseno.add(k); if (!x.regal && !CLOUD) break;
+  }
   if (smi()) await pripravGrafy();
   const kt = smi() && dalsiKategorie(); if (kt) await obnovKategorii(kt.nazev).catch(() => {});
   return !!kt?.hned;
@@ -200,7 +210,7 @@ async function obnovViditelne(smi = () => true) {
 /** Totéž na Cloudflare, kde nic neběží pořád: jednou za čas se aplikace probudí, udělá pár dotazů a zase usne. */
 export async function ucSeChvili(dotazu) {
   const zacatek = odeslanych(), smi = () => odeslanych() - zacatek < dotazu;
-  while (await obnovViditelne(smi) && smi());
+  for (let kolo = 0; kolo < dotazu && smi() && await obnovViditelne(smi); kolo++);
   // Slevy na úvodní stránku se poznají jen z vývoje cen, proto pokaždé přečteme i pár nejprodávanějších výrobků
   for (const slug of smi() ? dlouhoNeprectene(3, 2500) : []) if (smi()) await vyrobek(slug, null, OBNOVA, PREDNOST.pozadi).then(() => vyvojCeny(slug, null, PREDNOST.pozadi)).catch(() => { const i = misto(slug); if (i >= 0) zmen(i, { precteno: Date.now() }); });
   if (posledni < Date.now() - DEN / 4) { posledni = Date.now(); uklidNabidky(); uklidTrendy(); }

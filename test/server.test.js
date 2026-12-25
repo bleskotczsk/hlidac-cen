@@ -152,7 +152,7 @@ test('hledání a nejlevnější obchod', async () => {
   const v = (await A('POST', 'vyrobek', { slug: 'bosch-wan-28' })).d;
   assert.deepEqual(v.nabidky.map(n => [n.obchod, n.cena, n.pouzite]), [['Bazar', 3000, true], ['Levný', 5000, false], ['Drahý', 7000, false]]);
   assert.equal(v.od, 5000); assert.equal(v.nabidky[1].doprava, null); assert.equal(v.nabidky[2].hodnoceni, 97); assert.equal(v.popis, 'Pere tiše .'); assert.deepEqual(v.parametry, [['kapacita', '9 kg']]);
-  assert.equal((await A('POST', 'vyrobek', { slug: 'neni' })).s, 400);
+  assert.equal((await A('POST', 'vyrobek', { slug: 'neni' })).s, 404, 'zrušený výrobek stránka pozná podle kódu');
   const n = (await A('POST', 'navic', { slug: 'bosch-wan-28' })).d;
   assert.deepEqual([n.podobne.map(x => [x.slug, x.obrazek]), n.historie.body.map(x => x[1]), n.historie.poMesicich], [[['lg-abc', null]], [6000, 6200, 6500, 6400, 6400], 2]);
   r = (await A('POST', 'hledani', { dotaz: 'pračky' })).d;
@@ -467,6 +467,13 @@ test('uložená kopie stránky: všechny soubory, které si schovává, existuj�
   for (const u of seznam('STALE')) assert.equal((await fetch(Z + u)).status, 200, u);
   // Soubor z jiné verze se pozná, aby se neuložil pod cizí značkou
   assert.notEqual((await fetch(`${Z}/app.js?v=1-00000000`)).headers.get('x-web'), '1-00000000');
+});
+test('práce na pozadí se nezacyklí, když se cena výrobku po restartu nestihla zapsat na kartu', async () => {
+  const { ucSeChvili, vitrina, vyrobek } = await import('../server/katalog.js'), { najdi, zmen, zaznam } = await import('../server/zbozi.js');
+  const slug = vitrina().oblibene[0].slug, i = najdi(slug), r = await vyrobek(slug, null, 0); zmen(i, { cas: Date.now() - 9 * 864e5 });
+  const hotovo = await Promise.race([ucSeChvili(300).then(() => true), new Promise(ok => setTimeout(ok, 20000, false))]);
+  assert.ok(hotovo); assert.equal(zaznam(i).cas, r.cas); assert.equal(zaznam(i).od, r.od);
+  odmita = 429; try { await ucSeChvili(5); await ucSeChvili(5); } finally { odmita = 0; await new Promise(ok => setTimeout(ok, 700)); }
 });
 test('únik ze složky, zrušení účtu a úklid', async () => {
   assert.equal((await fetch(Z + '/..%2f..%2fpackage.json')).status, 404);
