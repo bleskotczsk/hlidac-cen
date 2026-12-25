@@ -172,7 +172,7 @@ function prehled() {
       ${hv ? `<a class="hlavni" href="#w-${hv.id}">${fotka(hv, `<i class="stitek">${verdikt(ha, hv.mena)[0]}</i>`)}<span class="popis"><strong>${esc(hv.nazev)}</strong><small>${esc(obchod(hv))}</small><span class="cena velka">${cena(ha.cena, hv.mena)}</span></span><span class="graf" data-velky="${hv.id}"></span></a>` : ''}
       ${vse.length ? `<div class="filtr" role="group" aria-label="${t`Typ položek`}">${[['vse', 'Vše'], ...Object.entries(TYPY).filter(([k]) => vse.some(([w]) => w.typ === k))].map(([k, n]) => `<button data-filtr="${k}">${t(n)} <span>${k === 'vse' ? vse.length : vse.filter(([w]) => w.typ === k).length}</span></button>`).join('')}</div><div class="mriz" id="hlidane"></div>` : ''}</section>
     <section class="pas prechod" id="slev" hidden><div class="nadpis"><div><h2>${t`Tohle opravdu zlevnilo`}</h2><p>${t`Dnešní cena je nižší než nejnižší cena za 30 dní před zlevněním.`}</p></div>${tlBeh()}</div>${rada()}</section>
-    <section class="pas" id="odd" hidden><div class="nadpis"><h2>${t`Vyberte si oddělení`}</h2>${UKAZKA ? '' : `<a class="vsechno" href="#kategorie">${t`Všechny kategorie`}${ikona('dal')}</a>`}</div><div class="oddeleni"></div></section>
+    <section class="pas" id="odd" hidden><div class="nadpis"><h2>${t`Vyberte si oddělení`}</h2><a class="vsechno" href="#kategorie">${t`Všechny kategorie`}${ikona('dal')}</a></div><div class="oddeleni"></div></section>
     <section class="pas" id="obl" hidden><div class="nadpis"><div><h2>${t`Tady se porovnávání vyplatí`}</h2><p>${t`Zboží, které prodává nejvíc obchodů.`}</p></div>${tlBeh()}</div><div class="mriz"></div></section>
     <section class="pas" id="nedavne" hidden><h2>${t`Naposledy jste si prohlíželi`}</h2>${rada()}</section>
     <div class="rady" id="rady"></div>
@@ -284,8 +284,8 @@ function napojNapovedu() {
 }
 const bezDiakritiky = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fotka = (v, navic = '') => `<span class="fotka" style="--t:${ton(v)}" data-n="${esc(v.nazev)}" data-t="${v.typ ?? ''}">${v.obrazek ? obr(v.obrazek, '', 'loading="lazy" decoding="async"' + sadaMala(v.obrazek)) : bezFotky(v)}${navic}</span>`;
-// Bez fotky jen první slovo názvu
-const bezFotky = v => `<span class="slovo">${esc(String(v.nazev ?? '').split(/[\s,]+/)[0].slice(0, 12))}</span>`;
+// Bez fotky jen značka nebo první slovo názvu; v ukázce, kde fotku nemá většina zboží, i kategorie
+const bezFotky = v => { const z = v.znacka && v.znacka.length < 15 ? v.znacka : String(v.nazev ?? '').split(/[\s,]+/)[0].slice(0, 12), slovo = `<span class="slovo" style="--z:${Math.max(4, ...z.split(' ').map(x => x.length))}">${esc(z)}</span>`; return UKAZKA && v.odhad ? `<span class="zastup">${slovo}<small>${esc(tKategorie(v.kategorie))}</small></span>` : slovo; };
 // Podklad fotek přebírá zvolenou barvu výrobku. Než dorazí velká fotka, ukazuje se její malý náhled.
 // Hned stahujeme jen první velkou fotku, další až když se k nim člověk blíží (napojGalerii).
 const velkaFotka = (v, f, i, z, nahled) => { const s = UKAZKA ? '' : sadaVelka(f), popis = t`${v.nazev}, fotka ${i + 1} z ${z}`, maly = i ? s && vel(f, 152) : nahled;
@@ -324,7 +324,7 @@ const obchodu = n => sklon(n, 'obchod', 'obchody', 'obchodů');
 // Karty, které už člověk viděl: při otevření výrobku z nich hned ukážeme název, fotku a cenu
 const karty = new Map();
 // Ukázce prozradíme, kde záznam výrobku leží, ať nemusí čekat na celý seznam
-const napoveda = v => UKAZKA && v ? { kategorie: v.kategorie } : {};
+const napoveda = v => UKAZKA && v ? { kategorie: v.kategorie, odhad: !!v.odhad } : {};
 const klicKarty = v => v.slug + (v.varianta ? '/' + v.varianta : '');
 const kartaVyrobku = v => { karty.set(klicKarty(v), v); return `<a class="karta" href="#v-${klicKarty(v)}" data-slug="${v.slug}" data-k="${klicKarty(v)}">${fotka(v, v.pokles >= 5 ? `<i class="stitek sleva">−${pct(v.pokles)}</i>` : v.minrok ? `<i class="stitek dno">${t`nejlevněji za rok`}</i>` : '')}<strong>${esc(v.nazev)}</strong>${v.pameti?.length > 1 ? `<small class="pam">${esc(v.pameti.join(', '))}</small>` : ''}
   ${cenaKarty(v)}</a>`; };
@@ -493,12 +493,13 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
   const pocet = () => {
     const skryto = m.vysledky.length - nabizenych(m.vysledky).length, celkem = m.celkem - skryto, vse = m.vse - skryto;
     $('#pocet').innerHTML = celkem < vse ? t`<b>${celkem.toLocaleString(misto())}</b> z ${sklon(vse, 'výrobku', 'výrobků', 'výrobků')}` : `<b>${sklon(celkem, 'výrobek', 'výrobky', 'výrobků')}</b>`;
+    if (UKAZKA && q && m.neuplne) $('#pocet').innerHTML = `${celkem ? $('#pocet').innerHTML + ' · ' : ''}<span class="hleda">${t`prohledáváme celý katalog (${Math.round(m.neuplne * 100)} %)`}</span>`;
   };
   $('#nalezene').addEventListener('schovano', pocet);
   const kresliVysledky = pridano => {
     const mr = $('#nalezene'), n = m.vysledky.length;
     if (pridano) mr.insertAdjacentHTML('beforeend', m.vysledky.slice(-pridano).map(kartaVyrobku).join(''));
-    else mr.innerHTML = nabizenych(m.vysledky).map(kartaVyrobku).join('') || `<div class="prazdno f-prazdno"><b>${kolik(m.filtr) ? t`Na zvolené filtry nic nesedí` : t`Tady zatím nic není`}</b>${kolik(m.filtr) ? `<button type="button" data-vse>${t`Zrušit filtry`}</button>` : ''}</div>`;
+    else mr.innerHTML = nabizenych(m.vysledky).map(kartaVyrobku).join('') || (UKAZKA && m.neuplne ? KOSTRY : '') || `<div class="prazdno f-prazdno"><b>${kolik(m.filtr) ? t`Na zvolené filtry nic nesedí` : t`Tady zatím nic není`}</b>${kolik(m.filtr) ? `<button type="button" data-vse>${t`Zrušit filtry`}</button>` : ''}</div>`;
     mr.removeAttribute('aria-busy');
     pocet();
     $('#dalsi').hidden = n >= m.celkem || !n;
@@ -510,7 +511,18 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
   const zname = r => r.vysledky.every(v => v.obchodu != null);
   const obnov = async () => {
     const d = ++dotazu, r = await nacti(m.filtr, m.razeni, 0); if (d !== dotazu || !platne()) return;
-    Object.assign(m, r, { ukazky: r.ukazky ?? m.ukazky, samo: zname(r) }); uloz(); kresli();
+    Object.assign(m, r, { ukazky: r.ukazky ?? m.ukazky, samo: zname(r), dale: undefined }); uloz(); kresli(); if (UKAZKA) dotahni();
+  };
+  /** Ukázka odpoví hned z toho, co má v paměti, a celý katalog dočítá po částech. Zobrazené zboží zůstává na místě, ať nikdo neklepne vedle; další se přidá pod něj. „dale“ říká, odkud pak pokračovat. */
+  const dotahni = async () => {
+    const d = dotazu;
+    while (m.neuplne) {
+      let r; try { r = await nacti(m.filtr, m.razeni, 0, m.neuplne); } catch (e) { if (d === dotazu && platne()) { m.neuplne = null; kresliVysledky(); rekni(e.message, true); } return; }
+      if (d !== dotazu || !platne()) return;
+      const bylo = m.vysledky, mam = new Set(bylo.map(klicKarty)), nech = bylo.length && m.razeni === vychozi, nove = nech && bylo.length < STRANKA ? r.vysledky.filter(v => !mam.has(klicKarty(v))) : [];
+      Object.assign(m, r, { ukazky: m.ukazky, samo: zname(r) }, nech ? { vysledky: [...bylo, ...nove], dale: bylo.length < STRANKA ? r.vysledky.length : 0 } : { dale: undefined }); uloz();
+      if (!nech) kresli(); else { kresliKategorie(); kresliFiltry(); if (nove.length) kresliVysledky(nove.length); else { pocet(); $('#dalsi').hidden = m.vysledky.length >= m.celkem; po?.(m); } }
+    }
   };
   /** Změna filtru: hned ji zapíšeme do adresy a výsledky vyměníme, až dorazí. */
   const zmena = zmeny => {
@@ -550,8 +562,8 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
   });
   $('#razeni').onchange = e => { m.razeni = e.target.value; zmena({}); };
   const pridej = async sam => {
-    const d = dotazu, r = await nacti(m.filtr, m.razeni, m.vysledky.length); if (d !== dotazu || !platne()) return;
-    const mam = new Set(m.vysledky.map(klicKarty)), n = r.vysledky.filter(v => !mam.has(klicKarty(v)));
+    const d = dotazu, mam = new Set(m.vysledky.map(klicKarty)); let r, n;
+    do { r = await nacti(m.filtr, m.razeni, m.dale ?? m.vysledky.length); if (d !== dotazu || !platne()) return; n = r.vysledky.filter(v => !mam.has(klicKarty(v))); if (m.dale != null) m.dale += r.vysledky.length; } while (m.dale != null && !n.length && r.vysledky.length);
     m.vysledky.push(...n); m.samo = zname(r); if (!r.vysledky.length) m.celkem = m.vysledky.length;
     const kde = m.vysledky.length - n.length; kresliVysledky(n.length); if (!sam) $(`#nalezene .karta:nth-child(${kde + 1})`)?.focus({ preventScroll: true });
   };
@@ -573,9 +585,9 @@ async function katalog({ zaklad, q = '', hlava, nacti, po, doplnky }) {
     }
     if (platne() && m.vysledky) await doplnky?.(m, platne, () => kresliVysledky());
     // Velký katalog na pomalém disku nestihl odpovědět celý; zbytek doplníme, dokud člověk ještě nezačal procházet
-    if (m.neuplne) { await new Promise(ok => setTimeout(ok, 1500)); if (platne() && m.vysledky.length <= STRANKA && scrollY < 300) await obnov().catch(() => {}); }
+    if (m.neuplne && !UKAZKA) { await new Promise(ok => setTimeout(ok, 1500)); if (platne() && m.vysledky.length <= STRANKA && scrollY < 300) await obnov().catch(() => {}); }
   };
-  if (m.vysledky) { kresli(); doplnky?.(m, platne, () => kresliVysledky()); } else await prvni();
+  if (m.vysledky) { kresli(); if (UKAZKA) dotahni(); doplnky?.(m, platne, () => kresliVysledky()); } else await prvni();
 }
 
 async function hledani() {
@@ -585,20 +597,20 @@ async function hledani() {
   let cesky = naCesky(q), u = null;
   const hlava = `<div class="pas hlava"><h1>${t`Výsledky pro „${esc(q)}“`}</h1><p id="stav" hidden></p></div>`;
   await katalog({ zaklad: '#hledat', q, hlava,
-    nacti: async (filtr, razeni, od) => {
-      let r = await (vezmiVypis('hledani', cesky, filtr, razeni, od) ?? api('POST', 'hledani', { dotaz: cesky, filtr, razeni, od }));
+    nacti: async (filtr, razeni, od, neuplne) => {
+      let r = await (vezmiVypis('hledani', cesky, filtr, razeni, od) ?? api('POST', 'hledani', { dotaz: cesky, filtr, razeni, od, neuplne }));
       // Překlad dotazu nemusí sedět na název výrobku, pak hledáme přesně to, co člověk napsal
-      if (!od && cesky !== q && (!r.vse || r.ukazka?.priblizne || r.ukazka?.opraveno)) { const p = await api('POST', 'hledani', { dotaz: q, filtr, razeni }); if (p.vse && !(p.ukazka?.priblizne && r.vse)) { r = p; cesky = q; } }
+      if (!od && cesky !== q && !(UKAZKA && r.neuplne) && (!r.vse || r.ukazka?.priblizne || r.ukazka?.opraveno)) { const p = await api('POST', 'hledani', { dotaz: q, filtr, razeni }); if (p.vse && !(p.ukazka?.priblizne && r.vse)) { r = p; cesky = q; } }
       return { ...r, cesky };
     },
     po: m => {
       const s = m.stav, nic = !m.vse; u = m.ukazka; cesky = m.cesky ?? cesky;
-      const l = u ? [nic ? t`V ukázce „${q}“ není.` + ' ' + t('Zkuste třeba iPhone, Samsung, pračka, lednice, sluchátka nebo Lego.') : u.opraveno ? t`Hledali jsme „${u.opraveno}“.` : u.priblizne && t`V ukázce „${q}“ není, tohle je nejblíž.`]
+      const l = u ? m.neuplne ? [] : [nic ? t`V ukázce „${q}“ není.` + ' ' + t('Zkuste třeba iPhone, Samsung, pračka, lednice, sluchátka nebo Lego.') : u.opraveno ? t`Hledali jsme „${u.opraveno}“.` : u.priblizne && t`V ukázce „${q}“ není, tohle je nejblíž.`]
         : [nic ? t('Nic jsme nenašli. Zkuste značku a model, třeba „Bosch Serie 6“.') : m.vse >= 600 && t('Nalezeno přes 600 výrobků. Přidejte značku nebo model.'), s.bezi ? t`Katalog zboží se právě připravuje (${s.celkem ? Math.round(s.hotovo / s.celkem * 100) : 0} %), výsledky zatím nejsou úplné.` : nic && !s.pripraven && t('Katalog zboží ještě není připravený.')];
       const e = $('#stav'), zprava = l.filter(Boolean).join(' '); e.hidden = !zprava; e.textContent = zprava;
       // Málo výsledků doplníme podobným zbožím
       const mam = new Set(m.vysledky.map(v => v.slug)), p = m.vysledky.length < 12 && !kolik(m.filtr) ? (m.podobne ?? []).filter(v => !mam.has(v.slug)) : [];
-      $('#pod-vypisem').innerHTML = (p.length ? `<h2 id="pod-n">${t`Podobné zboží`}</h2><div class="mriz" id="podobne">${p.map(kartaVyrobku).join('')}</div>` : '') + (u ? `<p class="pozn">${t`Ukázka zná ${u.pocet.toLocaleString(misto())} výrobků s cenami ze Zboží.cz k ${new Date(u.cas).toLocaleDateString(misto())}. Všechny výrobky a živé ceny hledá až nasazená aplikace.`}</p>` : '');
+      $('#pod-vypisem').innerHTML = (p.length ? `<h2 id="pod-n">${t`Podobné zboží`}</h2><div class="mriz" id="podobne">${p.map(kartaVyrobku).join('')}</div>` : '') + (u ? `<p class="pozn">${t`Hledali jsme mezi ${u.pocet.toLocaleString(misto())} výrobky s cenami ze Zboží.cz k ${new Date(u.cas).toLocaleDateString(misto())}. Fotky a nabídky obchodů má v téhle verzi ${u.sFotkou.toLocaleString(misto())} nejprodávanějších, u ostatních je cena orientační.`}</p>` : '');
     },
     doplnky: async (m, platne, kresli) => {
       // S pamětí v dotazu musí cena patřit k ní. Po dvou, ať má prohlížeč volnou cestu pro kliknutí.
@@ -622,7 +634,7 @@ async function oddeleni(id) {
   if (!d) { location.hash = 'prehled'; return; }
   await katalog({ zaklad: '#k-' + id,
     hlava: `<div class="pruh" style="--t:${d.ton}"><div class="pas"><div><nav class="drobky" aria-label="${t`Cesta`}"><a href="#prehled">${t`Domů`}</a><span>${ikona('dal')}${t`Oddělení`}</span></nav><h1>${t(d.nazev)}</h1></div><img src="oddeleni/${id}.${format}" alt=""></div></div>`,
-    nacti: (filtr, razeni, od) => vezmiVypis('oddeleni', id, filtr, razeni, od) ?? api('POST', 'oddeleni', { id, filtr, razeni, od }) });
+    nacti: (filtr, razeni, od, neuplne) => vezmiVypis('oddeleni', id, filtr, razeni, od) ?? api('POST', 'oddeleni', { id, filtr, razeni, od, neuplne }) });
 }
 
 /** Přehled všech kategorií. Dlouhá oddělení ukážou jen největší, zbytek se rozbalí nebo najde. */
@@ -745,7 +757,7 @@ async function vyrobek(slug, varianta, skupina, zpet) {
   let vyvoj, dopln = null, stoji = false, r;
   let verdikt_ = '';
   const kresliVyvoj = () => {
-    const s = $('#historie'); if (!vyvoj || !s) return; s.removeAttribute('aria-busy'); s.hidden = false;
+    const s = $('#historie'); if (!vyvoj || !s) return; s.removeAttribute('aria-busy'); s.hidden = UKAZKA && !!r?.odhad; if (s.hidden) return;
     if (vyvoj.nejde) { s.innerHTML = `<h2>${t`Vývoj ceny`}</h2><p class="prazdno">${t`Vývoj ceny se teď nepodařilo načíst.`} <button type="button" class="odkaz">${t`Zkusit znovu`}</button></p>`; $('button', s).onclick = () => { vyvoj = undefined; s.innerHTML = '<p class="kostra graf-k"></p>'; cekejVyvoj(); }; return; }
     const hist = vyvoj.h, mam = hist?.body.length > 1, x = mam && rok(hist, hist.varianta ? null : (r ?? (znam?.odhad || varianta ? null : znam))?.od, UKAZKA ? r?.cas : undefined);
     if (mam && !hist.varianta && r) { const [druh, veta] = hodnotCenu(x); verdikt_ = `<p class="verdikt ${druh}">${ikona(druh === 'draha' ? 'hodiny' : druh === 'dobra' ? 'ano' : 'graf')}${veta}</p>`; if ($('#verdikt')) $('#verdikt').innerHTML = verdikt_; }
@@ -776,12 +788,12 @@ async function vyrobek(slug, varianta, skupina, zpet) {
     const barva = sk.find(g => g.nazev === 'Barva')?.volby.find(x => x.vybrana)?.barva;
     r.nahled = foto(r.varianta) ?? r.obrazek ?? znam?.obrazek; if (skupina !== undefined && !UKAZKA) r.nahled = vel(r.nahled, 152); // tenhle náhled už je vidět na tlačítku barvy
     const stara = $('.galerie'), staryGraf = (vyvoj || skupina !== undefined) && $('#historie svg') ? $('#historie') : null;
-    if (r.od) zapamatuj({ slug: r.slug ?? slug, varianta: r.varianty.length > 1 ? r.varianta : null, nazev: cely, kategorie: r.kategorie, od: r.od, obchodu: r.obchodu, cas: r.cas, obrazek: r.karta ?? r.obrazek });
+    if (r.od) zapamatuj({ slug: r.slug ?? slug, varianta: r.varianty.length > 1 ? r.varianta : null, nazev: cely, kategorie: r.kategorie, od: r.od, odhad: r.odhad || undefined, obchodu: r.obchodu, cas: r.cas, obrazek: r.karta ?? r.obrazek });
     app.innerHTML = `${lista('')}<main class="pas"><nav class="drobky" aria-label="${t`Cesta`}">${/^#(hledat|k-)/.test(odkud) ? `<a class="zpet" href="${esc(odkud)}">${ikona('dal')}${t`Zpět na výsledky`}</a>` : `<a href="#prehled">${t`Domů`}</a>`}${o_ ? `<span>${ikona('dal')}<a href="#k-${o_.id}">${t(o_.nazev)}</a></span>` : ''}${r.kategorie ? `<span>${ikona('dal')}${o_ ? `<a href="#k-${o_.id}${esc(doAdresy({ ...PRAZDNY, kategorie: [r.kategorie] }))}">${esc(tKategorie(r.kategorie))}</a>` : esc(tKategorie(r.kategorie))}</span>` : ''}</nav>
     <div class="vyrobek">${galerie(r, r.galerie, barva)}<div class="info"><h1>${nazevH1(cely)}</h1>${r.hodnoceni ? UKAZKA ? `<p class="hodn">${ikona('hvezda')}<b>${pct(r.hodnoceni)}</b> ${t`${sklon(r.hlasu, 'hodnocení', 'hodnocení', 'hodnocení')} zákazníků`}</p>` : `<button type="button" class="hodn" id="k-recenzim">${ikona('hvezda')}<b>${pct(r.hodnoceni)}</b> <span>${t`${sklon(r.hlasu, 'hodnocení', 'hodnocení', 'hodnocení')} zákazníků`}</span><u>${t`Přečíst recenze`}</u></button>` : ''}
       ${sk.length ? `<div class="varianty">${volbyVariant(sk)}</div>` : ''}
       <div id="nej"></div></div></div>
-    <section class="obchody" id="historie"><p class="kostra graf-k"></p></section>
+    <section class="obchody" id="historie"${UKAZKA && r.odhad ? ' hidden' : ''}><p class="kostra graf-k"></p></section>
     <section class="obchody" id="obchody"></section>
     <section class="obchody" id="recenze" hidden></section>
     ${r.popis || r.parametry?.length ? `<section class="obchody popisek">${r.popis ? `<div><h2>${t`O výrobku`}</h2><p>${esc(r.popis)}</p></div>` : ''}${r.parametry?.length ? `<div><h2>${t`Parametry`}</h2><dl class="parametry">${r.parametry.map(([n, h]) => `<div><dt>${esc(n)}</dt><dd>${esc(h)}</dd></div>`).join('')}</dl></div>` : ''}</section>` : ''}
@@ -822,12 +834,14 @@ async function vyrobek(slug, varianta, skupina, zpet) {
     const s = r.nabidky.filter(o => volby.pouzite || !o.pouzite).sort((a, b) => volby.doprava && (a.doprava == null) !== (b.doprava == null) ? (a.doprava == null) - (b.doprava == null) : suma(a) - suma(b));
     const n = s[0], dop = o => o.doprava == null ? t('dopravu ověřte v obchodě') : o.doprava ? t`doprava od ${kc(o.doprava)}` : t('doprava zdarma'), stav = o => `<span class="${o.skladem ? 'ano' : 'ne'}">${o.skladem ? ikona('ano') + t('skladem') : t('není hned skladem')}</span>`;
     const uz = r.url && hlidky.find(w => w.url === r.url);
-    $('#nej').innerHTML = n ? `<div class="nej"><p>${volby.doprava ? t`Nejlevněji i s dopravou v obchodě` : t`Nejlevněji v obchodě`} <b>${esc(n.obchod)}</b></p><span class="radek"><span class="cena velka">${cena(volby.doprava && n.doprava != null ? suma(n) : n.cena)}</span>${zmenaCeny(r)}</span><p class="overeno" id="overeno"></p><p class="stav">${stav(n)}<span>${dop(n)}</span>${n.pouzite ? `<span>${t`použité`}</span>` : ''}</p><div id="verdikt">${verdikt_}</div><div class="vakce">${tlKoupit(r, n)}${uz ? `<a class="druhy tl" href="#w-${uz.id}">${ikona('ano')}${t`Cenu už hlídáte`}</a>` : r.nabidky.some(o => !o.pouzite) ? `<button id="hlidat" class="druhy">${ikona('zvon')}${t`Hlídat cenu`}</button>` : ''}</div></div>`
+    // V ukázce má nabídky obchodů jen část zboží; u zbytku ukážeme orientační cenu a cestu k porovnání
+    if (UKAZKA && r.odhad) $('#nej').innerHTML = `<div class="nej"><p>${t`Orientační cena k ${new Date(r.cas).toLocaleDateString(misto())}`}</p><span class="radek"><span class="cena velka"><small>${t`asi`} </small>${cena(r.od)}</span></span><p class="stav"><span>${t`Prodává ${obchodu(r.obchodu)}`}</span></p><div class="vakce"><a class="kup" href="${esc(r.url)}" ${VEN}>${t`Porovnat obchody na Zboží.cz`}${ikona('ven')}</a>${uz ? `<a class="druhy tl" href="#w-${uz.id}">${ikona('ano')}${t`Cenu už hlídáte`}</a>` : `<button id="hlidat" class="druhy">${ikona('zvon')}${t`Hlídat cenu`}</button>`}</div><p class="pozn">${t`Fotky a jednotlivé obchody tahle verze u tohoto výrobku nemá, ukáže je Zboží.cz nebo aplikace spuštěná u vás na počítači.`}</p></div>`;
+    else $('#nej').innerHTML = n ? `<div class="nej"><p>${volby.doprava ? t`Nejlevněji i s dopravou v obchodě` : t`Nejlevněji v obchodě`} <b>${esc(n.obchod)}</b></p><span class="radek"><span class="cena velka">${cena(volby.doprava && n.doprava != null ? suma(n) : n.cena)}</span>${zmenaCeny(r)}</span><p class="overeno" id="overeno"></p><p class="stav">${stav(n)}<span>${dop(n)}</span>${n.pouzite ? `<span>${t`použité`}</span>` : ''}</p><div id="verdikt">${verdikt_}</div><div class="vakce">${tlKoupit(r, n)}${uz ? `<a class="druhy tl" href="#w-${uz.id}">${ikona('ano')}${t`Cenu už hlídáte`}</a>` : r.nabidky.some(o => !o.pouzite) ? `<button id="hlidat" class="druhy">${ikona('zvon')}${t`Hlídat cenu`}</button>` : ''}</div></div>`
       : `<p class="chyba">${jsouPouzite ? t('Teď jsou v nabídce jen použité kusy. Zobrazíte je volbou níže.') : t('Tenhle výrobek teď žádný obchod nenabízí. Níže je podobné zboží.')}</p>`;
     // Na mobilu drží nejlepší nabídka u spodního okraje, když ji člověk odroluje. Okraj dole je schválně obří: „není vidět“ pak znamená jen „je nad obrazovkou“
     lepkaHlidac?.disconnect(); $('#lepka').innerHTML = n ? `<span><b class="cena">${cena(volby.doprava && n.doprava != null ? suma(n) : n.cena)}</b><small>${esc(n.obchod)}</small></span>${tlKoupit(r, n)}` : '';
     if (n && window.IntersectionObserver) (lepkaHlidac = new IntersectionObserver(l => $('#lepka')?.classList.toggle('vidno', !l.at(-1).isIntersecting), { rootMargin: '0px 0px 99999px' })).observe($('.vakce'));
-    if ($('#hlidat')) $('#hlidat').onclick = e => zkus(async () => { const w = await api('POST', 'hlidky', { typ: 'zbozi', slug, varianta: r.varianta, prah: 5 }); hlidky.unshift(w); location.hash = 'w-' + w.id; rekni(t('Hlídáme nejnižší cenu ve všech obchodech.')); }, e.currentTarget);
+    if ($('#hlidat')) $('#hlidat').onclick = e => zkus(async () => { const w = await api('POST', 'hlidky', { typ: 'zbozi', slug, varianta: r.varianta, prah: 5 }); hlidky.unshift(w); location.hash = 'w-' + w.id; rekni(UKAZKA ? t('Přidáno mezi hlídané. Tahle verze ceny sama nezjišťuje, novou cenu zapíšete na této stránce.') : t('Hlídáme nejnižší cenu ve všech obchodech.')); }, e.currentTarget);
     const KOLIK = 8, vidim = volby.vsechny ? s : s.slice(0, KOLIK), velke = s.filter((o, i) => !o.pouzite && VELKE.test(o.obchod) && s.findIndex(x => x.obchod === o.obchod) === i).slice(0, 6);
     const nazev = nazevVarianty(r.nazev, r.varianty.find(v => v.kod === r.varianta)?.nazev), jinde = JINDE.filter(([j, , kde]) => (!kde || kde.test(id ?? '')) && !r.nabidky.some(o => o.obchod.toLowerCase().startsWith(j.toLowerCase().split('.')[0])));
     $('#obchody').hidden = !r.nabidky.length && !jinde.length;
@@ -1105,7 +1119,7 @@ async function ukaz() {
   else if (/^v-[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(h)) await vyrobek(...h.slice(2).split('/'));
   else if (/^k-[a-z]+(\?|$)/.test(h)) await oddeleni(h.slice(2).split('?')[0]);
   else if (/^hledat(\?|$)/.test(h)) await hledani();
-  else if (h === 'kategorie' && !UKAZKA) await stranka(kategorie, 'Kategorie');
+  else if (h === 'kategorie') await stranka(kategorie, 'Kategorie');
   else if (h === 'upozorneni') await stranka(upozorneni, 'Upozornění');
   else if (h === 'nastaveni') await stranka(nastaveni, 'Nastavení');
   else prehled();

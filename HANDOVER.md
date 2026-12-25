@@ -152,7 +152,11 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 - **Data statické ukázky** (`public/sklad.json`, `karty-*.json` a další, asi 175 MB). Bez nich `npm run ukazka` skončí hláškou. Nasazená aplikace je nepotřebuje.
 - **Jednorázové skripty,** kterými vznikl `server/zaklad.json.br` a data ukázky, a **místní napodobenina Zboží.cz** pro zkoušky. Byly jen v pracovním prostředí a s ním zaniknou.
 
-[Ukázka](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (19 740 výrobků, jen pro majitele) má ceny uložené k jednomu dni. Vzhled a ovládání odpovídají verzi 27, chybí v ní stránka Všechny kategorie. Běží na claude.ai, takže funguje i s vypnutým počítačem majitele. Obrázky musí být WebP: verzi se soubory AVIF claude.ai neukáže nikomu mimo účet. Recenze v ní být nemohou, potřebují server.
+[Verze na claude.ai](https://claude.ai/artifact/G37tSEqCVVwTmTt2pKEje6) (jen pro majitele) běží bez serveru, takže funguje i s vypnutým počítačem majitele. Zná celý katalog, 776 727 výrobků (varianty jsou sloučené):
+- **19 740 výrobků** má fotky, nabídky obchodů a vývoj ceny, uložené k 24. 12. 2026. Stará se o ně `public/demo.js`.
+- **Ostatní** mají název, orientační cenu, počet obchodů a hodnocení. Místo fotky je značka s kategorií a tlačítko vede na porovnání na Zboží.cz. Hledá v nich `public/velky.js` ve vlastním vlákně prohlížeče. Data (`velky.json`, 63 souborů `vse-*.json`, 16 MB) se stáhnou při prvním hledání, oddělení si bere jen svou část.
+- **Po změně katalogu** pusťte `node scripts/velky-katalog.js`, pak `npm run ukazka` a nahrajte změněné soubory z `dist/`.
+- Ceny se samy neobnovují a recenze v ní nejsou, obojí potřebuje server. Obrázky musí být WebP: verzi se soubory AVIF claude.ai neukáže nikomu mimo účet.
 
 ## Výchozí katalog `server/zaklad.json.br`
 

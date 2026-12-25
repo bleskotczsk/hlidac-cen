@@ -1,8 +1,9 @@
 // Ukázkový režim bez serveru: změny zůstávají jen v tomto prohlížeči.
 import { analyza, maUpozornit, kc, pct } from './cena.js';
 import { oddeleniPro, zaradDo } from './oddeleni.js';
-import { vyfiltruj, pestre, jenZnacka } from './filtr.js';
-import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, jeDoplnek, balicek, JINAK, rozepis } from './varianty.js';
+import { vyfiltruj, pestre, jenZnacka, uprav, kolik, RADIT } from './filtr.js';
+import { bezDia, slovaDotazu, podleDotazu, nazevVarianty, pameti, prvniVysledek, balicek, JINAK, rozepis } from './varianty.js';
+import { bajty, rozbal, kmen, ma, shodaKategorie, bodyNazvu, udelej } from './velky.js';
 const KL = 'hlidac-cen-ukazka-2';
 const zaklad = { mena: 'CZK', zdroj: 'rucne', prah: 5, cil: null, puvodni: null, chyba: null, url: null, sklad: null, let: null };
 const chyba = m => { throw new Error(m); };
@@ -14,15 +15,6 @@ const NEJDE = 'Výrobky ukázky se nepodařilo načíst. Zkuste to znovu.';
 const soubory = {};
 const soubor = f => soubory[f] ??= fetch(f + '.json').then(r => r.ok ? r.json() : Promise.reject()).catch(() => { delete soubory[f]; throw new Error(NEJDE); });
 
-// Úsporný zápis dvojkových dat: dva znaky nesou třináct bitů, takže je text o osminu kratší než base64
-const ZNAKY = new Uint8Array(128); for (let c = 32, i = 0; c < 127; c++) if (c !== 34 && c !== 92) ZNAKY[c] = i++;
-function bajty(s) {
-  const n = s.length, out = new Uint8Array((n >> 1) * 13 + (n & 1) * 6 >> 3); let v = 0, b = 0, j = 0;
-  for (let i = 0; i + 1 < n; i += 2) { v |= ZNAKY[s.charCodeAt(i)] * 93 + ZNAKY[s.charCodeAt(i + 1)] << b; b += 13; while (b > 7) { out[j++] = v; v >>>= 8; b -= 8; } }
-  if (n & 1 && b + 6 > 7) out[j] = v | ZNAKY[s.charCodeAt(n - 1)] << b;
-  return out;
-}
-const rozbal = async s => JSON.parse(await new Response(new Blob([bajty(s)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text());
 const adresaDat = s => { if (s.startsWith('data:')) return s; const b = bajty(s); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return 'data:image/avif;base64,' + btoa(t); };
 const obchody = () => soubory['=obchody'] ??= soubor('obchody').then(rozbal).catch(() => { delete soubory['=obchody']; throw new Error(NEJDE); });
 
@@ -122,11 +114,6 @@ function nachystej(l) {
   const n = texty(l.map(x => radka(x.nazev))), v = texty(l.flatMap(x => x.varianty.map(y => radka(`${y.nazev} ${y.hledej ?? ''}`)))); let j = 0;
   l.forEach((x, i) => { const z = kategorieText(x.kategorie); x.t = { n: n[i], k: n[i] + z.slice(1), z, v: v.slice(j, j += x.varianty.length) }; });
 }
-// „kočárek“ a „kočárky“, „strojek“ a „strojky“; u delších slov i uprostřed: „koloběžka“ v „elektrokoloběžky“
-const kmen = w => /\d/.test(w) || w.length < 5 ? w : /e[kc]$/.test(w) && w.length > 6 ? w.slice(0, -2) : w.slice(0, -1);
-const tvary = new Map();
-const tvar = w => { let r = tvary.get(w); if (!r) { const k = kmen(w); if (tvary.size > 500) tvary.clear(); tvary.set(w, r = [k.length > 6 && !/\d/.test(k) ? k : ' ' + k, ...(JINAK[w] ?? []).map(j => ' ' + j)]); } return r; };
-const ma = (t, w) => { for (const k of tvar(w)) if (t.includes(k)) return true; return false; };
 // Překlep: „samsnug“ i „kavovr“ najde nejbližší slovo, které v ukázce opravdu je
 let slovnik;
 const vzdal = (a, b, max) => {
@@ -157,17 +144,11 @@ const oprav = (w, l) => {
   }
   return nej;
 };
-/** Jak dobře hledání sedí na kategorii; menší číslo je lepší. */
-function shodaKategorie(z, ss, kmeny) {
-  // „tablety“ jsou nejdřív tablety, až potom tablety do myčky
-  // „telefon“ jsou mobilní telefony, ne dětský telefon; „kolo“ není koloběžka
-  const vKat = z.trim().split(' '), sedi = (y, w) => (y.startsWith(kmen(w)) && y.length <= w.length + 3) || !!JINAK[w]?.some(j => y.startsWith(j));
-  const kat = vKat.every(y => ss.some(w => sedi(y, w))) ? 5 : !/ (na|pro|k|ke|do) /.test(z) && !/ (detsk|hrack)/.test(z) && ss.every(w => vKat.some(y => sedi(y, w))) ? 4 : ss.some(w => sedi(vKat[0], w)) ? 1 : 0;
-  return (jeDoplnek(z, kmeny) ? 4 : 0) - kat;
-}
+/** Body posledního hledání: podle nich se výrobky s fotkami zařadí mezi ostatní z celého katalogu. */
+const skore = new WeakMap();
 function najdi(l, ss, dotaz) {
   if (!ss.length) return [];
-  const out = [], podleKat = new Map(), kmeny = ss.map(kmen), cela = ss.map(w => ` ${w} `);
+  const out = [], podleKat = new Map(), kmeny = ss.map(kmen);
   for (const x of l) {
     const t = x.t, zbyva = ss.filter(w => !ma(t.k, w)); let v = null;
     if (zbyva.length) {
@@ -177,23 +158,22 @@ function najdi(l, ss, dotaz) {
       if (!f.length && !zbyva.every(w => t.v.some(y => ma(y, w)))) continue;
       v = podleDotazu(dotaz, f.length ? f : x.varianty) ?? f[0];
     }
-    const vNazvu = ss.filter(w => ma(t.n, w)).length, presne = cela.filter(w => t.n.includes(w)).length;
     let zk = podleKat.get(t.z); if (zk === undefined) podleKat.set(t.z, zk = shodaKategorie(t.z, ss, kmeny));
-    out.push([zk + (ss.length - vNazvu) * 2.5 - presne * 1.5 + (vNazvu ? (new Set(t.n.trim().split(' ')).size - vNazvu) * .5 + (ma(t.n.slice(0, 20), ss[0]) ? 0 : 1) : 0) - Math.log2(1 + x.obchodu) * .45, v ? { ...x, v, od: v.od ?? x.od, obchodu: v.obchodu ?? x.obchodu, pokles: null, minrok: false } : x]);
+    out.push([bodyNazvu(zk, ss, t.n, new Set(t.n.trim().split(' ')).size, x.obchodu), v ? { ...x, v, od: v.od ?? x.od, obchodu: v.obchodu ?? x.obchodu, pokles: null, minrok: false } : x]);
   }
-  return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  return out.sort((a, b) => a[0] - b[0]).map(([b, x]) => { skore.set(x, b); return x; });
 }
 // Našeptávač, výsledky i jejich další stránky se ptají na totéž
 let posledni = null;
 function hledej(l, dotaz) {
   if (posledni?.l === l && posledni.dotaz === dotaz) return posledni.v;
   let v = vyhledej(l, dotaz);
-  const cele = rozepis(dotaz), c = cele && vyhledej(l, cele); if (c?.r.length && !c.priblizne && !c.opraveno) { const mam = new Set(c.r.map(x => x.slug)); v = { ...c, r: [...c.r, ...(v.priblizne || v.opraveno ? [] : v.r.filter(x => !mam.has(x.slug)))] }; }
+  const cele = rozepis(dotaz), c = cele && vyhledej(l, cele); if (c?.r.length && !c.priblizne && !c.opraveno) { const mam = new Set(c.r.map(x => x.slug)); for (const x of c.r) skore.set(x, skore.get(x) - 20); v = { ...c, sl: v.puvodni, puvodni: v.puvodni, r: [...c.r, ...(v.priblizne || v.opraveno ? [] : v.r.filter(x => !mam.has(x.slug)))] }; }
   posledni = { l, dotaz, v }; return v;
 }
 function vyhledej(l, dotaz) {
   // „iphone17“ je „iphone 17“, pokud tak nezačíná žádný výrobek
-  let sl = slovaDotazu(dotaz).flatMap(w => /^[a-z]{4,}\d+$/.test(w) && !l.some(x => x.t.k.includes(' ' + w)) ? w.match(/[a-z]+|\d+/g) : [w]), priblizne = false, opraveno = null;
+  const puvodni = slovaDotazu(dotaz).flatMap(w => /^[a-z]{4,}\d+$/.test(w) && !l.some(x => x.t.k.includes(' ' + w)) ? w.match(/[a-z]+|\d+/g) : [w]); let sl = puvodni, priblizne = false, opraveno = null;
   // „kavovr“ sedí začátkem i na „kávoviny“; když takhle žádné slovo nezačíná a oprava najde víc zboží, vezmeme ji
   const pocet = w => l.reduce((n, x) => n + ma(x.t.k, w), 0), zacina = w => l.some(x => x.t.k.includes(' ' + w) || x.t.v.some(y => y.includes(' ' + w)));
   const upresni = (w, o) => kmen(o).startsWith(kmen(w)); // jen jiný konec slova, o tom psát nemusíme
@@ -205,11 +185,44 @@ function vyhledej(l, dotaz) {
   for (const f of [w => !/^\d+(gb|tb)$/.test(w), w => !/\d/.test(w)]) if (!r.length) { r = najdi(l, sl.filter(f), dotaz); priblizne = !!r.length; }
   // Všechna slova naráz nemá nic: ukážeme výrobky, na které sedí co nejvíc z nich
   if (!r.length && sl.length > 1) { const p = new Map(); for (const w of sl) if (w.length > 2) for (const x of najdi(l, [w], w)) p.set(x.slug, { x, n: (p.get(x.slug)?.n ?? 0) + 1 }); const max = Math.max(0, ...[...p.values()].map(y => y.n)); r = [...p.values()].filter(y => y.n === max).map(y => y.x); priblizne = !!r.length; }
-  return { r: jenZnacka(r, sl.join(' ')) ? pestre(r) : r, priblizne, opraveno };
+  return { r: jenZnacka(r, sl.join(' ')) ? pestre(r) : r, priblizne, opraveno, sl: opraveno ? slovaDotazu(opraveno) : sl, puvodni };
 }
 const naKartu = ({ v = null, ...x }) => ({ slug: x.slug, kategorie: x.kategorie, nazev: v ? nazevVarianty(x.nazev, v.nazev) : x.nazev, od: x.od, obchodu: x.obchodu, varianta: v?.kod ?? null, pameti: pameti(x.varianty), pokles: x.pokles, minrok: x.minrok, hod: x.hod, hlasu: x.hlasu, obrazek: adresaFotky(x, v) });
 // Barvy s vlastní fotkou jsou u nabídek, společná fotka výrobku mezi kartami
 const adresaFotky = (x, v) => v?.foto ? `n:${x.b}/${x.slug}/${v.kod}` : `k:${x.k}/${x.slug}`;
+
+// ---------- celý katalog
+// Statisíce výrobků bez fotek drží a prohledává velky.js ve vlastním vlákně. Když ho prohlížeč nepustí, spočítá totéž stránka.
+let vlakno;
+const pustVlakno = () => vlakno ??= new Promise(ok => {
+  let w, n = 0; const cekaji = new Map(), bez = () => { w?.terminate(); for (const { co, d, ano, ne } of cekaji.values()) udelej(co, d).then(ano, ne); cekaji.clear(); ok(udelej); }, cas = setTimeout(bez, 6000);
+  try { w = new Worker(new URL('velky.js', import.meta.url), { type: 'module' }); } catch { clearTimeout(cas); bez(); return; }
+  w.onerror = () => { clearTimeout(cas); vlakno = Promise.resolve(udelej); bez(); };
+  w.onmessage = ({ data }) => {
+    if (!data.n) { clearTimeout(cas); ok((co, d) => new Promise((ano, ne) => { cekaji.set(++n, { co, d, ano, ne }); w.postMessage({ n, co, d }); })); return; }
+    const c = cekaji.get(data.n); cekaji.delete(data.n); if (data.chyba) c?.ne(new Error(data.chyba)); else c?.ano(data.v);
+  };
+});
+const velky = async (co, d) => (await pustVlakno())(co, d);
+/** Kategorie celého katalogu s počty. Oddělení, která nejdou poznat z názvu kategorie, si zapíšeme. */
+let prehled_;
+const prehled = () => prehled_ ??= soubor('velky').then(rozbal).then(p => {
+  const podle = new Map(p.odd.map(([id, pocet, kat]) => { for (const [k] of kat) zaradDo(k, id); return [id, { pocet, kat }]; }));
+  return { pocet: p.pocet, sFotkou: p.sFotkou, cas: p.cas, podle, kat: p.odd.flatMap(o => o[2]).sort((a, b) => b[1] - a[1]).map(x => x[0]) };
+}).catch(e => { prehled_ = null; throw e; });
+/** Co o výrobku s fotkou potřebuje vlákno vědět, aby ho uměl filtrovat a řadit mezi ostatní. */
+const struc = (l, body) => l.map((x, i) => ({ kategorie: x.kategorie, znacka: x.znacka, od: x.od, obchodu: x.obchodu, hod: x.hod, hlasu: x.hlasu, pokles: x.pokles, minrok: x.minrok, maly: i + 1, s: body ? skore.get(x) ?? 0 : 0 }));
+const spoj = (l, vysledky) => vysledky.map(v => v.maly ? naKartu(l[v.maly - 1]) : v);
+/** Hledání v obou seznamech naráz. Dokud celý katalog nedorazil, vrátí „neuplne“ a stránka se zeptá znovu. */
+async function hledejVse({ dotaz, filtr, razeni, od = 0, neuplne }, pocet = STRANKA) {
+  const { l } = await vyrobky(), { r, priblizne, opraveno, sl, puvodni } = hledej(l, dotaz), presne = r.length && !priblizne && !opraveno, cele = rozepis(dotaz);
+  const ptej = (slova, male) => velky('hledej', { dotazy: [...(cele ? [[slovaDotazu(cele), -20]] : []), [slova, 0]], male: struc(male, true), dotaz, filtr, razeni, od, pocet, cekej: neuplne ?? null });
+  let v = await ptej(presne ? sl : puvodni, presne ? r : []), male = presne ? r : [], jak = {};
+  const hotovo = v.podil >= 1;
+  // Přesně to nikdo nemá: překlep opravíme, a když nepomůže ani to, ukážeme nejbližší z výrobků s fotkami
+  if (!presne && r.length && hotovo && v.vse < 3) { const o = await ptej(sl, opraveno ? r : []); if (opraveno && o.vse > 5 * v.vse) { v = o; male = r; jak = { opraveno }; } else if (!v.vse) { const f = vyfiltruj(r, filtr, razeni); return { vse: r.length, celkem: f.l.length, vysledky: f.l.slice(od, od + pocet).map(naKartu), moznosti: f.moznosti, podil: 1, priblizne: true, opraveno }; } }
+  return { vse: v.vse, celkem: v.celkem, vysledky: spoj(male, v.vysledky), moznosti: v.moznosti, podil: v.podil, ...jak };
+}
 
 let s;
 try { s = JSON.parse(localStorage.getItem(KL)); } catch { /* bez úložiště */ }
@@ -225,28 +238,49 @@ async function stav(znovu) {
 
 const STRANKA = 24;
 /** Každá kategorie oddělení s výrobkem na dlaždici; seznam je v doporučeném pořadí, takže první z kategorie je ten hlavní. */
-const ukazky = l => { const m = new Map(); for (const x of l) { const y = m.get(x.kategorie); if (!y) m.set(x.kategorie, { x, n: 1 }); else y.n++; } return [...m].sort((a, b) => b[1].n - a[1].n).slice(0, 18).map(([nazev, { x, n }]) => ({ nazev, pocet: n, obrazek: adresaFotky(x) })); };
+const ukazky = (l, pocty) => { const m = new Map(); for (const x of l) { const y = m.get(x.kategorie); if (!y) m.set(x.kategorie, { x, n: 1 }); } for (const [k, y] of m) y.n = pocty.get(k) ?? 1; return [...m].sort((a, b) => b[1].n - a[1].n).slice(0, 18).map(([nazev, { x, n }]) => ({ nazev, pocet: n, obrazek: adresaFotky(x) })); };
+/** Výrobky s fotkou ze stejné kategorie a v podobné ceně. */
+const sPodobnou = async (v, pocet) => (await cast(oddeleniPro(v.kategorie)?.id ?? 'jine').catch(() => [])).filter(x => x.slug !== v.slug && x.kategorie === v.kategorie).map(x => [Math.abs(Math.log(x.od / v.od)) - x.obchodu / 60, x]).sort((x, y) => x[0] - y[0]).slice(0, pocet).map(x => naKartu(x[1]));
+/** Výrobek, který máme jen v celém katalogu, nebo null, když patří mezi ty s fotkami. „odhad“ říká, že to víme už z karty. */
+const nalezene = new Map();
+async function bezFotek(slug, kategorie, odhad) {
+  if (nalezene.has(slug)) return nalezene.get(slug);
+  if (!odhad && (podle.has(slug) || await najdiVyrobek(slug, kategorie).then(() => true, () => false))) return null;
+  await prehled(); const x = await velky('najdi', { slug, odd: kategorie && oddeleniPro(kategorie)?.id }) ?? chyba('V ukázce tenhle výrobek není.');
+  if (nalezene.size > 60) nalezene.clear(); nalezene.set(slug, x); return x;
+}
+let nacteno = false; // celý katalog už je aspoň z půlky v paměti
 
 export async function api(m, cesta, b = {}) {
   if (cesta === 'vitrina') { setTimeout(() => vyrobky().catch(() => {}), 400); return soubor('vitrina'); }
-  if (cesta === 'priprav') { vyrobky().catch(() => {}); return null; } // člověk klepl do hledání, seznam bude hned potřeba
+  if (cesta === 'priprav') { vyrobky().catch(() => {}); pustVlakno(); prehled().catch(() => {}); return null; } // člověk klepl do hledání, seznam bude hned potřeba
+  if (cesta === 'kategorie') { const p = await prehled(); return { oddeleni: [...p.podle].map(([id, o]) => ({ id, pocet: o.pocet, kategorie: o.kat })) }; }
   if (cesta === 'naseptavac') {
-    const { l, kat } = await vyrobky(), { r, opraveno } = hledej(l, b.dotaz), k = new Map(), sl = slovaDotazu(opraveno ?? b.dotaz);
-    for (const x of kat) if (sl.every(w => ma(kategorieText(x), w))) k.set(x, 1);
-    const v = b.filtr ? vyfiltruj(r, b.filtr).l : r;
-    return { kategorie: [...k.keys()].slice(0, 3).map(nazev => ({ nazev, oddeleni: oddeleniPro(nazev).id })), vysledky: v.slice(0, 6).map(naKartu), celkem: v.length };
+    // Výrobky s fotkami máme hned; ostatní přidáme, jakmile je katalog načtený, na ten se tu nečeká
+    const { l, kat } = await vyrobky(), { r, opraveno } = hledej(l, b.dotaz), k = new Map(), sl = slovaDotazu(opraveno ?? b.dotaz), hned = () => { const v = b.filtr ? vyfiltruj(r, b.filtr).l : r; return { vysledky: v.slice(0, 6).map(naKartu), celkem: v.length }; };
+    const [p, v] = await Promise.all([prehled().catch(() => null), nacteno ? hledejVse({ dotaz: b.dotaz, filtr: b.filtr }, 6).catch(hned) : hned()]); if (!nacteno) velky('priprav').then(p => { nacteno ||= p > .5; }).catch(() => {});
+    for (const x of p?.kat ?? kat) if (sl.every(w => ma(kategorieText(x), w))) { k.set(x, 1); if (k.size > 2) break; }
+    return { kategorie: [...k.keys()].map(nazev => ({ nazev, oddeleni: oddeleniPro(nazev).id })), vysledky: v.vysledky, celkem: v.celkem };
   }
   if (cesta === 'hledani') {
-    const { cas, l } = await vyrobky(), od = b.od ?? 0, { r, priblizne, opraveno } = hledej(l, b.dotaz), v = vyfiltruj(r, b.filtr, b.razeni);
-    return { vse: r.length, celkem: v.l.length, vysledky: v.l.slice(od, od + STRANKA).map(naKartu), moznosti: v.moznosti, stav: { pripraven: true, bezi: false }, ukazka: { cas, pocet: l.length, priblizne, opraveno } };
+    const p = await prehled(), { podil, priblizne = false, opraveno = null, ...v } = await hledejVse(b); if (podil > .5) nacteno = true;
+    return { ...v, neuplne: podil < 1 ? podil || 1e-9 : null, stav: { pripraven: true, bezi: false }, ukazka: { cas: p.cas, pocet: p.pocet, sFotkou: p.sFotkou, priblizne, opraveno } };
   }
   if (cesta === 'oddeleni') {
     // Fotky prvních karet jdou spolu se seznamem, ať na sebe nečekají
     const { casti: c } = await soubor('vitrina'), o = c.find(([id]) => id === b.id); if (o?.[2] && !b.od) proud('karty-' + o[2]);
     if (!o) return { vse: 0, celkem: 0, vysledky: [], moznosti: vyfiltruj([]).moznosti, ukazky: [] };
-    const l = await cast(b.id), od = b.od ?? 0, v = vyfiltruj(l, b.filtr, b.razeni);
-    setTimeout(() => vyrobky().catch(() => {}), 1500);
-    return { vse: l.length, celkem: v.l.length, vysledky: v.l.slice(od, od + STRANKA).map(naKartu), moznosti: v.moznosti, ukazky: od ? undefined : ukazky(l) };
+    const [l, p] = await Promise.all([cast(b.id), prehled()]), od = b.od ?? 0, { pocet, kat } = p.podle.get(b.id), pocty = new Map(kat);
+    // Bez filtru jsou první výrobky známé hned. Celé oddělení se stáhne vedle a stránka si pak řekne o přesné filtry.
+    const cele = b.neuplne || od + STRANKA > l.length || b.filtr && kolik(uprav(b.filtr)) || RADIT[b.razeni], dotaz = { id: b.id, male: struc(l), filtr: b.filtr, razeni: b.razeni, od, pocet: STRANKA };
+    const v = cele ? await velky('oddeleni', dotaz) : vyfiltruj(l); if (!cele) velky('oddeleni', dotaz).catch(() => {});
+    return { vse: pocet, celkem: cele ? v.celkem : pocet, neuplne: cele ? null : 1e-9, vysledky: cele ? spoj(l, v.vysledky) : v.l.slice(od, od + STRANKA).map(naKartu), moznosti: cele ? v.moznosti : { ...v.moznosti, kategorie: kat.map(([nazev, pocet]) => ({ nazev, pocet })) }, ukazky: od ? undefined : ukazky(l, pocty) };
+  }
+  if ((cesta === 'vyrobek' || cesta === 'navic' || cesta === 'hlidky') && b.slug) {
+    const x = await bezFotek(b.slug, b.kategorie, b.odhad), url = `https://www.zbozi.cz/vyrobek/${b.slug}/`;
+    if (x && cesta === 'navic') { const odd = oddeleniPro(x.kategorie)?.id ?? 'jine', v = [...await sPodobnou(x, 6), ...await velky('podobne', { slug: x.slug, odd, kategorie: x.kategorie, od: x.od }).catch(() => [])]; return { historie: null, podobne: v.slice(0, 12) }; }
+    if (x && cesta === 'vyrobek') return { ...x, varianty: [], nabidky: [], galerie: [], karta: null, hodnoceni: x.hod, popis: null, parametry: [], url, cas: (await prehled()).cas };
+    if (x) b = { ...b, slug: null, nazev: x.nazev, cena: x.od, cil: null, obrazek: null, url, obchod: null };
   }
   if (cesta === 'vyrobek' || cesta === 'navic' || (cesta === 'hlidky' && b.slug)) {
     zaznam(b.slug).catch(() => {}); if (cesta === 'vyrobek') obchody().catch(() => {}); // ať se všechno potřebné stahuje souběžně
@@ -255,7 +289,7 @@ export async function api(m, cesta, b = {}) {
     const z = await zaznam(v.slug), n = z.v[kod ?? ''] ?? chyba('Tuhle variantu teď nikdo nenabízí.'), historie = n.h && { body: n.h.b.map(([d, c]) => [d * 36e5, c]), poMesicich: n.h.m, varianta: n.h.v ?? null };
     // Ostré fotky začneme stahovat hned po otevření výrobku a rozdělané z předchozího zrušíme
     if (b.otevreno) { uklid(new Set(['fotky-' + z.p])); proud('fotky-' + z.p); }
-    if (cesta === 'navic') return { historie: historie || null, podobne: (await cast(oddeleniPro(v.kategorie)?.id ?? 'jine')).filter(x => x !== v && x.kategorie === v.kategorie).map(x => [Math.abs(Math.log(x.od / v.od)) - x.obchodu / 60, x]).sort((x, y) => x[0] - y[0]).slice(0, 12).map(x => naKartu(x[1])) };
+    if (cesta === 'navic') return { historie: historie || null, podobne: await sPodobnou(v, 12) };
     const jinde = v.varianty.find(x => x.kod === kod)?.jinde, url = `https://www.zbozi.cz/vyrobek/${jinde ?? v.slug}/${kod && !jinde ? `?varianta=${kod}` : ''}`, galerie = n.f.map(i => `f:${z.p}/${v.slug}/${i}`), foto = x => adresaFotky(v, x), karta = foto(v.varianty.find(x => x.kod === kod));
     if (cesta === 'vyrobek') {
       const ob = await obchody();
