@@ -2,7 +2,7 @@
 
 Web poběží přímo u Cloudflare. Domácí počítač už k tomu nebude potřeba, může být vypnutý. Vejde se to do bezplatného tarifu a vaše doména zůstává stejná.
 
-**Hotovo 26. 12. 2026:** web běží na https://hlidacen.com, kroky 1 a 4 jsou udělané. Zbytek návodu je pro případ, že byste to někdy dělali znovu.
+**Hotovo 26. 12. 2026:** web běží na https://hlidacen.com, všechny čtyři kroky jsou udělané, e-maily s kódy se odesílají. Zbytek návodu je pro případ, že byste to někdy dělali znovu.
 
 Všechno zvládnete i na iPadu, jen v prohlížeči. Trvá to asi 10 minut.
 
@@ -31,14 +31,14 @@ Po každé další úpravě na GitHubu se web aktualizuje sám.
 Ostatní se zaregistrují, až bude aplikace umět poslat ověřovací kód e-mailem:
 
 1. V Cloudflare otevřete **Workers & Pages → hlidacen → Settings**.
-2. U **Variables and Secrets** klikněte na **Add**, vyberte typ **Secret** a přidejte postupně:
+2. V části **Variables and secrets** klikněte na **Add variable**. Vyplňte první řádek, tlačítkem **+ Add** přidejte druhý a u obou zaškrtněte vpravo **Secret**:
 
-   | Variable name | Value |
+   | Key | Value |
    | --- | --- |
    | `POSTA_EMAIL` | adresa vaší schránky (Gmail nebo Seznam) |
    | `POSTA_HESLO` | heslo aplikace, stejné jako doma v `nastaveni.txt` |
 
-3. Klikněte na **Deploy**.
+3. **Production** nechte zaškrtnuté, **Previews** prázdné a klikněte na modré tlačítko **Add 2 variables and deploy**.
 
 Hesla vkládejte jen sem. Nikdy ne na GitHub ani do zprávy.
 

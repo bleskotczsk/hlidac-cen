@@ -21,7 +21,7 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Verze 25: stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, majitel ji výslovně nepotvrdil |
 | Verze 26: graf ceny se ukáže dřív než nabídky, katalog má 777 507 výrobků v 3 112 kategoriích | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Vyzkoušená z rozbaleného ZIPu i přechodem z dat verzí 24 a 25, ale ne na Windows |
 | Verze 27: zrychlení celé aplikace, viz „Jak je to rychlé“ | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Výměna verzí 24 a 26 za 27 je vyzkoušená, ale ne na Windows |
-| Verze 28: běh na Cloudflare, ceny karet najednou, víc zboží, opravy | Běží na https://hlidacen.com, ceny ze Zboží.cz se tam načítají (ověřeno 26. 12. 2026) |
+| Verze 28: běh na Cloudflare, ceny karet najednou, víc zboží, opravy | Běží na https://hlidacen.com, ceny ze Zboží.cz se tam načítají a e-maily s kódy přes Gmail odcházejí (ověřeno 26. 12. 2026) |
 | Server na iPadu | Majitel se ptal. Nejde to spolehlivě: iPadOS programy na pozadí uspí. Prohlížet aplikaci na iPadu jde přes její adresu |
 | Tempo dotazů na Zboží.cz | **K rozhodnutí**, viz „Rizika“ |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
