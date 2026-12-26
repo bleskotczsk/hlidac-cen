@@ -71,7 +71,7 @@ Domácí spuštění včetně načtení nastavení vyzkoušíte přes `node scri
 | `server/extract.js` | Čte cenu z libovolné stránky obchodu |
 | `server/oznam.js` | E-maily, push, veřejná adresa aplikace |
 | `server/soukromi.js` | Stránka o osobních údajích |
-| `server/zaklad.json.br` | Výchozích 834 445 výrobků (zabalené), aby aplikace nezačínala prázdná |
+| `server/zaklad.json.br` | Výchozích 861 931 výrobků (zabalené), aby aplikace nezačínala prázdná |
 | `public/app.js` | Celé rozhraní, bez frameworku |
 | `public/oddeleni.js` | Oddělení a zařazení kategorií podle názvu, zboží na regálu |
 | `public/filtr.js` | Filtry a řazení. Sdílí je server i prohlížeč |
@@ -183,10 +183,10 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 
 ## Výchozí katalog `server/zaklad.json.br`
 
-834 445 výrobků v 3 458 kategoriích, sebraných 24. až 26. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 12 sekund a databáze má pak asi 60 MB. Server si při prvním spuštění vezme krátce až 650 MB paměti, potom asi 170 až 230 MB.
+861 931 výrobků v 3 458 kategoriích, sebraných 24. až 26. 12. 2026. Při prvním spuštění nové verze se přidají do databáze; co už v ní je, si nechá své ceny. Ve zkušebním prostředí to trvalo 12 sekund a databáze má pak asi 60 MB. Server si při prvním spuštění vezme krátce až 650 MB paměti, potom asi 170 až 230 MB.
 
 **Tvar souboru**
-- Je to JSON zabalený metodou brotli (rozbalený má 105 MB, zabalený 29 MB). Rozbalíte ho v Node: `zlib.brotliDecompressSync(fs.readFileSync('server/zaklad.json.br'))`.
+- Je to JSON zabalený metodou brotli (rozbalený má 108 MB, zabalený 30 MB). Rozbalíte ho v Node: `zlib.brotliDecompressSync(fs.readFileSync('server/zaklad.json.br'))`.
 - Výrobek je `[adresa, název, kategorie, počet obchodů, fotka, odhad ceny, značka, číslo výrobku, hodnocení, počet hlasů]`. Adresa 0 znamená „název bez diakritiky a s pomlčkami“, tak ji má skoro všechno zboží. Kategorie je pořadí v seznamu `kategorie` od nuly, značka v seznamu `znacky` od jedné, nula je bez značky. Číslo výrobku je záporné, když má varianty nebo to nevíme (viz „Na co si dát pozor“).
 - `oddeleni` je stejně dlouhé jako `kategorie` a říká, kam kategorie patří, když to z názvu nejde poznat. Nula znamená „podle názvu“. Opravit špatné zařazení jde tady, bez zásahu do kódu.
 - `vzory` jsou čísla výrobků, přes které se obnovují ceny kategorie (`obnovKategorii`). Záporné číslo je výrobek, který už nikdo neprodává: přes něj přijde celá kategorie, až 900 kusů na tři dotazy. Kladná čísla jsou nejžádanější kusy, ty vrátí jen zboží v podobné ceně a slouží jako záloha.
@@ -204,7 +204,7 @@ Naměřeno proti verzi 26 na napodobenině domácího připojení přes tunel. D
 5. **Mezery najde seznam jedné značky v kategorii:** `/api/v2/category-search?categoryPath=…&vyrobce=…&limit=100&page=1` (nejvýš 100 kusů na stránku a 600 na značku, napřed výrobky, pak nabídky obchodů).
 6. Z kategorií nad 900 kusů se zbytek získá přes výrobky z různých cenových pásem a přes `/api/v1/product/{číslo}/similarBrand?limit=300`, které vrátí zboží téže značky v kategorii.
 
-**Co ještě zbývá:** z největších kategorií máme podle náhodného vzorku asi 95 % výrobků. Mezery jsou jen místy, hlavně u méně známých značek pneumatik, nakladatelství a hudebních vydavatelství. Milion výrobků navíc už na Zboží.cz není: miliony dalších záznamů v kategoriích jsou **nespárované nabídky jednotlivých obchodů**. Do katalogu nepatří, protože se opakují, nemají stálou adresu, ceny k porovnání ani vývoj a jejich odkazy vedou na `/nabidka/`, kterou `robots.txt` zakazuje.
+**Co ještě zbývá:** podle odhadu asi 100 tisíc výrobků. Jsou roztroušené po tisících málo známých značek, jeden dotaz přinese v průměru tři až čtyři nové. Největší mezery byly u méně známých značek pneumatik, nakladatelství a hudebních vydavatelství. Dalšího půl milionu výrobků už na Zboží.cz není: miliony dalších záznamů v kategoriích jsou **nespárované nabídky jednotlivých obchodů**. Do katalogu nepatří, protože se opakují, nemají stálou adresu, ceny k porovnání ani vývoj a jejich odkazy vedou na `/nabidka/`, kterou `robots.txt` zakazuje.
 
 `robots.txt` rozhraní `/api/` povoluje, ale **adresy s `cena-od=` a `cena-do=` zakazuje**, proto se ceny nikdy nezadávají v dotazu. Tempo bylo jeden dotaz za 1,1 sekundy a prošlo bez odmítnutí. Dříve přišlo odmítnutí (429) krátce po zrychlení na 3 za sekundu. **Víc než jeden za sekundu už nezkoušejte a při prvním odmítnutí přestaňte.**
 
