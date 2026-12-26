@@ -249,3 +249,16 @@ test('starší verzi na portu najdeme i v českém výpisu Windows', async () =>
     '  TCP    127.0.0.1:3000         127.0.0.1:50110        NAVÁZÁNO        7777', '  TCP    [::]:3000              [::]:0                 NASLOUCHÁNÍ     4242', '  UDP    0.0.0.0:3000           *:*                                    55'].join('\r\n');
   assert.equal(pidZNetstatu(v, 3000), 4242); assert.equal(pidZNetstatu(v, 135), 1204); assert.equal(pidZNetstatu(v, 3001), null);
 });
+
+test('čtení se při výpadku spojení zopakuje jednou, zakládání nikdy', async () => {
+  const { api } = await import('../public/api.js'), puvodni = globalThis.fetch; let n = 0, odpovedi = [];
+  globalThis.fetch = async () => { n++; const o = odpovedi.shift(); if (!o) throw new TypeError('spojení'); return new Response(JSON.stringify(o[1]), { status: o[0] }); };
+  try {
+    odpovedi = [null, [200, { vse: 3 }]]; assert.deepEqual(await api('POST', 'hledani', {}), { vse: 3 }); assert.equal(n, 2);
+    n = 0; odpovedi = [[503, { chyba: 'Server se právě restartuje.' }], [200, { ok: 1 }]]; assert.deepEqual(await api('GET', 'hlidky'), { ok: 1 }); assert.equal(n, 2);
+    n = 0; odpovedi = []; await assert.rejects(api('POST', 'vyrobek', {}), { kod: 0 }); assert.equal(n, 2);
+    n = 0; odpovedi = [null, [200, {}]]; await assert.rejects(api('POST', 'hlidky', {}), { kod: 0 }); assert.equal(n, 1);
+    n = 0; odpovedi = [[503, { chyba: 'Dnešní bezplatný limit webu je vyčerpaný.' }]]; await assert.rejects(api('GET', 'vitrina'), { kod: 503 }); assert.equal(n, 1);
+    n = 0; odpovedi = [[404, { chyba: 'Nenalezeno.' }]]; await assert.rejects(api('POST', 'vyrobek', {}), { kod: 404 }); assert.equal(n, 1);
+  } finally { globalThis.fetch = puvodni; }
+});

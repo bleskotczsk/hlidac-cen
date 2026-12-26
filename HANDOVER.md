@@ -6,7 +6,7 @@ Stav k 26. 12. 2026, verze 28. Dokument je pro toho, kdo na aplikaci bude dál p
 
 HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývoj a upozorní, až cena skutečně klesne. Je to webová aplikace, kterou jde nainstalovat i do telefonu (PWA).
 
-- **Kde běží:** zatím doma na počítači majitele s Windows, na internet ji zpřístupňuje Cloudflare Tunnel na jeho vlastní doméně. Verze 28 je připravená běžet **přímo na Cloudflare**, postup pro majitele je v [CLOUDFLARE.md](CLOUDFLARE.md).
+- **Kde běží:** od 26. 12. 2026 **přímo na Cloudflare**, na adrese https://hlidacen.com (projekt `hlidacen`). Každý push do větve `main` se nasadí sám, viz [CLOUDFLARE.md](CLOUDFLARE.md). Dřív běžela doma na počítači majitele s Windows přes Cloudflare Tunnel, a pořád tak spustit jde.
 - **Majitel není programátor.** Novou verzi dostává jako ZIP a spouští ji dvojklikem. Pokyny mu pište česky, krátce a po krocích.
 - **Kód:** větev `main` tohoto repozitáře, pracuje se přímo v ní.
 
@@ -21,7 +21,7 @@ HlídačCen porovnává ceny zboží v českých obchodech, sleduje jejich vývo
 | Verze 25: stránka Všechny kategorie, hledání kategorií ve filtru | Poslaná jako ZIP, majitel ji výslovně nepotvrdil |
 | Verze 26: graf ceny se ukáže dřív než nabídky, katalog má 777 507 výrobků v 3 112 kategoriích | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Vyzkoušená z rozbaleného ZIPu i přechodem z dat verzí 24 a 25, ale ne na Windows |
 | Verze 27: zrychlení celé aplikace, viz „Jak je to rychlé“ | Poslaná jako ZIP, **majitel ji zatím nepotvrdil**. Výměna verzí 24 a 26 za 27 je vyzkoušená, ale ne na Windows |
-| Verze 28: běh na Cloudflare, ceny karet najednou, víc zboží, opravy | Vyzkoušená v místním `workerd` a prohlížeči. **Na skutečném Cloudflare ještě neběžela** |
+| Verze 28: běh na Cloudflare, ceny karet najednou, víc zboží, opravy | Běží na https://hlidacen.com, ceny ze Zboží.cz se tam načítají (ověřeno 26. 12. 2026) |
 | Server na iPadu | Majitel se ptal. Nejde to spolehlivě: iPadOS programy na pozadí uspí. Prohlížet aplikaci na iPadu jde přes její adresu |
 | Tempo dotazů na Zboží.cz | **K rozhodnutí**, viz „Rizika“ |
 | Dohoda se Zboží.cz (Seznam) o užití dat a fotek | **Chybí**, je potřeba před otevřením veřejnosti |
@@ -98,8 +98,10 @@ Stejný server jako doma, jen zabalený jinak. Rozdíly v kódu jsou podmíněn�
 - **Zboží není v databázi po řádcích.** Bezplatný tarif smí zapsat 100 000 řádků denně, proto leží v tabulce `balik` ve stovkách velkých dílků. Změněné ceny jsou v `zmeny`, nové výrobky v `nove`. Nový katalog se vymění sám při prvním spuštění nové verze.
 - **Limity tarifu zdarma:** 100 000 dotazů, 5 milionů přečtených a 100 000 zapsaných řádků denně, 128 MB paměti, 30 sekund výpočtu na dotaz, 50 dotazů ven na jedno volání. Nulují se o půlnoci UTC. Kolik toho aplikace drží v paměti, určuje `V_PAMETI` v `server/katalog.js` a `PAMET` v `server/zbozi.js`.
 - **Práce na pozadí** neběží pořád. Objekt si nastavuje budík, probudí se, udělá pár dotazů a usne (`pozadi` v `server/index.js`).
+- **Nasazení:** dělá ho Cloudflare z GitHubu. `wrangler deploy` přes proxy, která sama doplňuje klíč do hlavičky, nejde: soubory webu se nahrávají s jednorázovým klíčem ve stejné hlavičce a proxy ho přepíše (chyba 401).
+- **První spuštění** s prázdnou databází: první hledání čeká asi 10 sekund, než se uloží celý katalog.
 - **Zkouška:** `npx wrangler dev`. Test `test/cloud.test.js` pouští testy serveru v podobě pro Cloudflare i bez něj.
-- **Co se neví:** jestli Zboží.cz odpoví na dotazy z adres Cloudflare. Když ne, zůstanou ceny „asi“. Limity ani odmítnutí neobcházejte, řešením je dohoda se Seznamem.
+- **Zboží.cz na dotazy z Cloudflare odpovídá** (ověřeno 26. 12. 2026). Kdyby přestalo, zůstanou ceny „asi“. Limity ani odmítnutí neobcházejte, řešením je dohoda se Seznamem.
 - **Liší se od domácí verze:** odkaz „přímo na výrobek“ nehledá v mapách webů obchodů. Účty a hlídané zboží z domácího počítače se nepřenášejí.
 - `REGISTRACE=volna` pustí registraci bez ověření e-mailu. Je jen na předvádění.
 

@@ -2,6 +2,8 @@
 
 Web poběží přímo u Cloudflare. Domácí počítač už k tomu nebude potřeba, může být vypnutý. Vejde se to do bezplatného tarifu a vaše doména zůstává stejná.
 
+**Hotovo 26. 12. 2026:** web běží na https://hlidacen.com, kroky 1 a 4 jsou udělané. Zbytek návodu je pro případ, že byste to někdy dělali znovu.
+
 Všechno zvládnete i na iPadu, jen v prohlížeči. Trvá to asi 10 minut.
 
 ## 1. Spuštění webu
@@ -11,7 +13,7 @@ Všechno zvládnete i na iPadu, jen v prohlížeči. Trvá to asi 10 minut.
 3. Vyberte **GitHub**. Poprvé se vás Cloudflare zeptá na přihlášení ke GitHubu a na povolení. Povolte repozitář `hlidac-cen`.
 4. V seznamu vyberte **hlidac-cen**.
 5. Zkontrolujte dvě políčka, ostatní nechte, jak jsou:
-   - název (Project name): `hlidac-cen` (musí být přesně takhle)
+   - název (Project name): `hlidacen` (musí být přesně takhle, bez pomlčky)
    - Deploy command: `npx wrangler deploy`
 6. Klikněte na **Save and Deploy** a pár minut počkejte.
 7. Až to skončí, Cloudflare ukáže adresu, která končí na `workers.dev`. Otevřete ji. Hotovo, web běží.
@@ -28,7 +30,7 @@ Po každé další úpravě na GitHubu se web aktualizuje sám.
 
 Ostatní se zaregistrují, až bude aplikace umět poslat ověřovací kód e-mailem:
 
-1. V Cloudflare otevřete **Workers & Pages → hlidac-cen → Settings**.
+1. V Cloudflare otevřete **Workers & Pages → hlidacen → Settings**.
 2. U **Variables and Secrets** klikněte na **Add**, vyberte typ **Secret** a přidejte postupně:
 
    | Variable name | Value |
@@ -47,7 +49,7 @@ Hesla vkládejte jen sem. Nikdy ne na GitHub ani do zprávy.
 Dokud tohle neuděláte, vede doména pořád na domácí počítač.
 
 1. V Cloudflare otevřete svou doménu a **DNS → Records**. Najděte řádek, který vede na tunel (typ **Tunnel** nebo **CNAME**, v obsahu bývá `cfargotunnel.com`), a smažte ho. Nic jiného nemažte.
-2. Vraťte se do **Workers & Pages → hlidac-cen → Settings → Domains & Routes**.
+2. Vraťte se do **Workers & Pages → hlidacen → Settings → Domains & Routes**.
 3. Klikněte na **Add → Custom Domain**, napište svou doménu a potvrďte.
 4. Během pár minut poběží web na vaší doméně. Nic dalšího se neplatí.
 
@@ -59,8 +61,8 @@ Bezplatný tarif zvládne 100 000 dotazů denně, to je zhruba několik tisíc n
 
 ## Když něco nejde
 
-- **Nasazení skončilo červeně:** nejčastěji nesedí název. Musí být `hlidac-cen`. Jinak pošlete, co je napsané na konci výpisu.
-- **U cen je pořád „asi“:** Zboží.cz možná na dotazy z Cloudflare neodpovídá. Předem se to ověřit nedá. Web funguje dál, jen ukazuje orientační ceny z katalogu.
+- **Nasazení skončilo červeně:** nejčastěji nesedí název. Musí být `hlidacen`. Jinak pošlete, co je napsané na konci výpisu.
+- **U cen je pořád „asi“:** Zboží.cz zrovna neodpovídá. Z Cloudflare to jinak funguje (ověřeno 26. 12. 2026). Web běží dál, jen ukazuje orientační ceny z katalogu.
 - **Doménu nejde přidat:** v DNS je pořád starý řádek tunelu, viz krok 4.
 - **Nechodí e-maily:** heslo v `POSTA_HESLO` musí být heslo aplikace, ne běžné heslo ke schránce.
 

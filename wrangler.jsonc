@@ -1,6 +1,6 @@
 // Nastavení pro Cloudflare. Postup nasazení je v CLOUDFLARE.md.
 {
-  "name": "hlidac-cen",
+  "name": "hlidacen",
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-01",
   "build": { "command": "node scripts/cloudflare.js" },
